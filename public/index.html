@@ -1,180 +1,357 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0d10">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050609">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>PC Panel</title>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="tether">
+<title>Tether by bunnxr</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='2.5%202%2035%2035'%20fill='none'%20stroke='%231a37c2'%20stroke-width='3.4'%20stroke-linecap='round'%3E%3Cstyle%3E@media%20(prefers-color-scheme:dark)%7Bsvg%7Bstroke:%238191dd%7D%7D%3C/style%3E%3Cpath%20d='M15%2024C9%2014%2011%203%2016%204C20%205%2019%2015%2019%2024'/%3E%3Cpath%20d='M25%2024C31%2014%2029%203%2024%204C20%205%2021%2015%2021%2024'/%3E%3Crect%20x='9'%20y='24'%20width='22'%20height='11'%20rx='5.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Ubuntu+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --bg: #0b0d10; --card: #15181d; --card2: #1c2027; --line: #262b33;
-    --text: #e8eaed; --dim: #8b929c; --accent: #5b9dff; --ok: #3ecf8e; --bad: #ff5d5d; --warn: #ffb547;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+/* ---- colours ----
+   Same palette as the other bunnxr Workers (links, files) and the portfolio: dark only, near-black
+   surfaces, light grey text, thin lines instead of shadows. Cobalt (--acc) is for fills and borders;
+   text in the accent colour uses the lighter --acc-text. */
+:root{--desk:#050609;--paper:#050609;--ink:#e6e9f2;--mute:#8b93a7;--line:#1c2030;--rule:#2a3048;--ph:#5a6278;--hover:#080c1f;
+  --acc:#1a37c2;--acc-text:#8191dd;--bad:#ff6b61;--ok:#16a34a;
+  --mono:"Roboto Mono",ui-monospace,monospace;--umono:"Ubuntu Mono","Roboto Mono",monospace;
+  --navh:62px;--side:clamp(250px,34vw,380px);color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{max-width:100%;overflow-x:clip}
+body{margin:0;background:var(--desk);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif;
+  padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc-text);outline-offset:3px}
+.i{flex:none;display:block}
 
-  header { padding: 14px 16px 10px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-  .clock { font-size: 56px; font-weight: 300; letter-spacing: -1px; line-height: 1; font-variant-numeric: tabular-nums; }
-  .clock small { font-size: 22px; color: var(--dim); margin-left: 4px; }
-  .date { color: var(--dim); margin-top: 6px; }
-  .pcbox { text-align: right; }
-  .pcrow { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
-  #rmPc { padding: 8px 10px; font-size: 13px; color: var(--bad); }
-  #rmPc.armed { background: var(--bad); color: #fff; }
-  #rmPc:disabled { opacity: .35; }
-  select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; max-width: 46vw; }
-  .conn { font-size: 12px; color: var(--dim); margin-top: 6px; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); display: inline-block; }
-  .dot.on { background: var(--ok); }
+/* ---- shell: portrait = stacked with a bottom tab bar ---- */
+.shell{max-width:900px;margin:0 auto;padding:0 16px calc(var(--navh) + 28px + env(safe-area-inset-bottom))}
+.side{display:flex;flex-direction:column;gap:14px;padding-top:max(16px,env(safe-area-inset-top))}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.logo{display:inline-flex;align-items:center;gap:10px;color:var(--ink)}
+.logo svg{display:block;flex:none;width:44px;height:44px;overflow:visible}
+.word{font:700 1.5rem/1 var(--umono);letter-spacing:-.02em}
+.d{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.1s .1s cubic-bezier(.6,0,.2,1) forwards}
+.ear{transform-box:fill-box;transform-origin:50% 100%;animation:draw 1.1s .1s cubic-bezier(.6,0,.2,1) forwards,twitch 7s 2.5s infinite}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes twitch{0%,90%,100%{transform:rotate(0)}93%{transform:rotate(11deg)}96%{transform:rotate(-4deg)}}
+.conn{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:99px;font:500 .72rem var(--mono);color:var(--mute);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);flex:none}
+.dot.on{background:var(--ok)}
 
-  main { flex: 1; overflow-y: auto; padding: 4px 16px 90px; }
-  .page { display: none; } .page.active { display: block; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 8px; font-weight: 600; }
+.clockbox{padding:10px 0 2px}
+.clock{font:400 clamp(72px,24vw,170px)/.9 var(--umono);letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.clock small{display:inline-block;margin-left:.2em;font-size:.3em;letter-spacing:0;color:var(--mute)}
+.date{margin-top:12px;font:500 .9rem var(--mono);color:var(--mute)}
+body:not([data-page=home]) .clockbox{display:none} /* portrait: the big clock lives on Home */
 
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .tile { background: var(--card); border-radius: 14px; padding: 12px; }
-  .tile .k { color: var(--dim); font-size: 12px; }
-  .tile .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .tile .s { color: var(--dim); font-size: 12px; }
-  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.pcpick{display:flex;gap:8px;align-items:stretch}
+.pcsel{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:2px;padding-left:12px;border:1px solid var(--line);border-radius:6px;color:var(--mute)}
+.pcsel:focus-within{border-color:var(--acc)}
+.pcsel select{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:transparent;border:0;outline:0;padding:11px 34px 11px 8px;font:500 16px var(--mono);color:var(--ink);text-overflow:ellipsis}
+.pcsel::after{content:"";position:absolute;right:15px;top:50%;width:7px;height:7px;border-right:1.5px solid var(--mute);border-bottom:1.5px solid var(--mute);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+select option{background:var(--paper);color:var(--ink)}
 
-  .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
-  .act { background: var(--card); border-radius: 14px; padding: 16px 8px; text-align: center; transition: transform .08s, background .2s; }
-  .act:active { transform: scale(.96); background: var(--card2); }
-  .act .i { font-size: 28px; display: block; margin-bottom: 6px; }
-  .act .l { font-size: 13px; }
+.ghost{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 14px;background:transparent;border:1px solid var(--line);border-radius:6px;font:500 .8rem var(--mono);color:var(--ink);white-space:nowrap;transition:color .15s,border-color .15s,background .15s}
+.ghost .i{color:var(--mute)}
+.ghost:hover{border-color:var(--ink)}
+.ghost:hover .i{color:var(--ink)}
+.ghost:disabled{opacity:.35;pointer-events:none}
+.ghost.danger:hover,.ghost.danger:hover .i{color:var(--bad);border-color:var(--bad)}
+.ghost.armed,.ghost.armed:hover{background:var(--bad);border-color:var(--bad);color:#fff}
+.ghost.armed .i{color:#fff}
+.ghost.sm{min-height:34px;padding:0 11px;font-size:.74rem}
 
-  .notif { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; animation: slide .3s ease; }
-  .notif .top { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); }
-  .notif .app { color: var(--accent); font-weight: 600; }
-  .notif .t { font-weight: 600; margin-top: 2px; }
-  .notif .b { color: #c4c8ce; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
-  @keyframes slide { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
-  .empty { color: var(--dim); text-align: center; padding: 24px 0; }
+/* bottom tab bar (portrait) */
+nav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);
+  padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background:rgba(5,6,9,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid var(--line)}
+nav button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:var(--navh);background:none;border:0;color:var(--mute);font:500 .68rem var(--mono)}
+nav button:hover{color:var(--ink)}
+nav button.on{color:var(--ink)}
+nav button.on::before{content:"";position:absolute;top:-1px;left:30%;right:30%;height:2px;background:var(--acc-text)}
+.badge{position:absolute;top:7px;left:calc(50% + 5px);min-width:17px;height:17px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font:700 .62rem/17px var(--mono);text-align:center}
 
-  .ptools { display: flex; gap: 8px; position: sticky; top: 0; background: var(--bg); padding: 8px 0; z-index: 1; }
-  input[type=search] { flex: 1; background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 9px 12px; font: inherit; min-width: 0; }
-  .proc { display: grid; grid-template-columns: 1fr 56px 70px 74px; gap: 6px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-  .proc .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .proc .n small { color: var(--dim); margin-left: 4px; }
-  .proc .c, .proc .m { text-align: right; color: var(--dim); font-size: 13px; }
-  .end { background: #2a1416; color: var(--bad); border-radius: 8px; padding: 6px 0; font-size: 13px; }
-  .end.armed { background: var(--bad); color: #fff; }
-  .phead { color: var(--dim); font-size: 12px; border-bottom: 1px solid var(--line); }
+/* ---- content ---- */
+main{margin-top:6px;container-type:inline-size}
+.page{display:none}
+.page.on{display:block}
+h2{margin:28px 0 10px;font:700 1.2rem/1.2 var(--umono);letter-spacing:-.01em}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:28px 0 10px}
+.head h2{margin:0}
+.empty{text-align:center;color:var(--mute);padding:28px 12px;font:400 .85rem var(--mono)}
+.box{border:1px solid var(--line);border-radius:6px;background:var(--paper)}
 
-  .row { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 14px; border-radius: 12px; margin-bottom: 8px; gap: 12px; }
-  .row .d { color: var(--dim); font-size: 12px; }
-  .btn { background: var(--card2); border-radius: 10px; padding: 9px 14px; }
-  .btn.primary { background: var(--accent); color: #fff; }
-  .sw { position: relative; width: 46px; height: 28px; flex: none; }
-  .sw input { opacity: 0; width: 0; height: 0; }
-  .sw span { position: absolute; inset: 0; background: var(--line); border-radius: 14px; transition: .2s; }
-  .sw span::after { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
-  .sw input:checked + span { background: var(--ok); }
-  .sw input:checked + span::after { transform: translateX(18px); }
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+.stat{min-width:0;padding:12px 14px 14px;border:1px solid var(--line);border-radius:6px}
+.stat .k{font:500 .72rem var(--mono);color:var(--mute)}
+.stat .v{margin-top:4px;font:700 clamp(1.45rem,6.5vw,2.2rem)/1.15 var(--umono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .v.sm{font-size:clamp(1.05rem,4.6vw,1.6rem);line-height:1.5}
+.stat .s{min-height:1.2em;font:400 .7rem var(--mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter{height:3px;margin-top:10px;background:var(--line);border-radius:2px;overflow:hidden}
+.meter i{display:block;width:0;height:100%;background:var(--acc-text);transition:width .5s,background .3s}
+.meter i.hot{background:var(--bad)}
 
-  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: rgba(15,17,21,.96); border-top: 1px solid var(--line);
-    padding-bottom: env(safe-area-inset-bottom); backdrop-filter: blur(10px); }
-  nav button { flex: 1; background: none; padding: 10px 0 12px; color: var(--dim); font-size: 12px; position: relative; }
-  nav button .i { display: block; font-size: 20px; }
-  nav button.active { color: var(--accent); }
-  .badge { position: absolute; top: 6px; left: 55%; background: var(--bad); color: #fff; border-radius: 9px; font-size: 10px; padding: 1px 5px; display: none; }
+/* launch buttons */
+.acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:10px}
+.act{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;padding:16px 8px 14px;background:transparent;border:1px solid var(--line);border-radius:6px;color:var(--ink);font:500 .78rem var(--mono);transition:border-color .15s,background .15s,transform .08s}
+.act:hover{border-color:var(--ink)}
+.act:active{transform:scale(.97);background:var(--hover)}
+.act .em{font-size:1.75rem;line-height:1}
+.act .l{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acts .empty,.list .empty{grid-column:1/-1}
+.acts .empty{border:1px dashed var(--line);border-radius:6px}
 
-  #toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(20px); background: var(--card2); border: 1px solid var(--line);
-    padding: 10px 16px; border-radius: 12px; opacity: 0; transition: .25s; pointer-events: none; max-width: 90vw; z-index: 5; }
-  #toast.show { opacity: 1; transform: translateX(-50%); }
-  #toast.bad { border-color: var(--bad); }
+/* notifications */
+.notif{padding:14px 16px;border-bottom:1px solid var(--line);animation:in .3s ease}
+.notif:last-child{border-bottom:0}
+.notif .meta{display:flex;justify-content:space-between;gap:10px;font:400 .72rem var(--mono);color:var(--mute)}
+.notif .app{color:var(--acc-text);font-weight:500}
+.notif .t{margin-top:3px;font-weight:650;overflow-wrap:anywhere}
+.notif .b{color:var(--mute);font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+@keyframes in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 
-  #flash { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 0 var(--accent); transition: box-shadow .3s; z-index: 4; }
-  #flash.on { box-shadow: inset 0 0 0 6px var(--accent); }
+/* processes */
+.pbar{position:sticky;top:0;z-index:2;display:flex;gap:10px;align-items:center;padding:12px 14px;background:var(--paper);border-bottom:1px solid var(--line);border-radius:6px 6px 0 0}
+.search{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 10px;border:1px solid var(--line);border-radius:5px;color:var(--mute)}
+.search:focus-within{border-color:var(--acc)}
+.search input{flex:1;min-width:0;padding:8px 0;border:0;outline:0;background:transparent;font:400 16px var(--mono);color:var(--ink)}
+input::placeholder{color:var(--ph)}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 54px 66px 70px;gap:8px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--line);font:400 .82rem var(--mono);font-variant-numeric:tabular-nums}
+.prow:last-child{border-bottom:0}
+.prow.th{padding-top:9px;padding-bottom:9px;font-size:.7rem;color:var(--mute)}
+.prow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .n small{margin-left:6px;color:var(--ph)}
+.prow .c,.prow .m{text-align:right;color:var(--mute)}
+.prow .ghost{width:100%}
 
-  @media (orientation: landscape) and (max-height: 500px) {
-    .clock { font-size: 40px; }
-    .tiles { grid-template-columns: repeat(3, 1fr); }
-  }
+/* segmented control (as in the links settings menu) */
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;flex:none;padding:3px;gap:3px;border:1px solid var(--line);border-radius:5px}
+.seg button{min-width:50px;padding:6px 10px;border:0;border-radius:3px;background:transparent;font:500 .78rem var(--mono);color:var(--mute)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+
+/* settings rows */
+.row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:62px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.tx{min-width:0}
+.tx b{display:block;font-weight:600;font-size:.95rem}
+.tx small{display:block;font:400 .72rem/1.5 var(--mono);color:var(--mute);overflow-wrap:anywhere}
+
+/* toasts (as in links / files) */
+#toasts{position:fixed;left:50%;bottom:calc(var(--navh) + 16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;width:min(440px,calc(100vw - 24px));pointer-events:none}
+.toast{width:100%;padding:12px 16px;border-radius:6px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--acc);box-shadow:0 0 0 1px var(--rule);font:500 .85rem/1.45 var(--mono);overflow-wrap:anywhere;opacity:0;transform:translateY(10px);transition:opacity .25s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.toast.in{opacity:1;transform:none}
+.toast.ok{border-left-color:var(--ok)}
+.toast.err{border-left-color:var(--bad)}
+
+#flash{position:fixed;inset:0;z-index:90;pointer-events:none;box-shadow:inset 0 0 0 0 var(--acc-text);transition:box-shadow .3s}
+#flash.on{box-shadow:inset 0 0 0 6px var(--acc-text)}
+
+/* ---- wide content (tablet portrait, landscape main area): Home in two columns ---- */
+@container (min-width:720px){
+  .home{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:0 24px;align-items:start}
+  .home{margin-top:18px}
+  .home .stats{margin-top:0}
+  .home .col2 h2{margin-top:0}
+}
+
+/* ---- landscape (phones on their side, tablets): sidebar on the left ---- */
+@media (orientation:landscape) and (min-width:600px){
+  .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 28px;max-width:1440px;padding:0 max(20px,env(safe-area-inset-right)) 0 0}
+  .side{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;gap:12px;
+    padding:max(14px,env(safe-area-inset-top)) 20px max(14px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));border-right:1px solid var(--line)}
+  body:not([data-page=home]) .clockbox,.clockbox{display:flex;flex:1;flex-direction:column;justify-content:center;padding:0}
+  .clock{font-size:clamp(48px,min(9.5vw,24vh),128px)}
+  main{margin:0;padding:max(18px,env(safe-area-inset-top)) 0 max(24px,env(safe-area-inset-bottom))}
+  main .page>h2:first-child,main .page>.head:first-child{margin-top:0}
+  .home{margin-top:0}
+  .home .stats{margin-top:0}
+  nav{position:static;padding:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:1px solid var(--line);border-radius:6px}
+  nav button{height:56px}
+  nav button.on::before{top:auto;bottom:-1px}
+  /* the sidebar is narrow: Remove shrinks to its icon until it is armed */
+  #rmPc:not(.armed) span{display:none}
+  #rmPc:not(.armed){padding:0 13px}
+  #toasts{bottom:max(20px,env(safe-area-inset-bottom));left:calc(var(--side) + (100vw - var(--side)) / 2)}
+}
+/* tall landscape (tablets): the menu becomes a vertical list */
+@media (orientation:landscape) and (min-width:600px) and (min-height:640px){
+  .logo svg{width:52px;height:52px}
+  .word{font-size:1.7rem}
+  nav{grid-template-columns:1fr;padding:4px 0}
+  nav button{flex-direction:row;justify-content:flex-start;gap:12px;height:48px;padding:0 16px;font-size:.82rem}
+  nav button.on{background:var(--hover)}
+  nav button.on::before{top:22%;bottom:22%;left:-1px;right:auto;width:2px;height:auto}
+  .badge{position:static;margin-left:auto}
+}
+/* short landscape (phones): squeeze the sidebar */
+@media (orientation:landscape) and (max-height:480px){
+  .side{gap:8px}
+  .logo svg{width:34px;height:34px}
+  .word{font-size:1.25rem}
+  .conn{padding:4px 10px}
+  .date{margin-top:6px;font-size:.78rem}
+  .pcsel select{padding-top:8px;padding-bottom:8px}
+  .pcpick .ghost{min-height:38px}
+  nav button{height:48px;font-size:.62rem}
+  .stats{gap:8px}
+  .stat{padding:10px 12px 12px}
+}
+/* tablet portrait: more room */
+@media (orientation:portrait) and (min-width:700px){
+  .shell{padding-left:28px;padding-right:28px}
+  .side{gap:18px}
+  .clockbox{padding-top:24px}
+  .logo svg{width:52px;height:52px}
+  .word{font-size:1.7rem}
+  nav{left:50%;right:auto;width:min(560px,calc(100vw - 48px));transform:translateX(-50%);bottom:max(16px,env(safe-area-inset-bottom));padding:0;border:1px solid var(--line);border-radius:10px}
+  #toasts{bottom:calc(var(--navh) + 36px + env(safe-area-inset-bottom))}
+}
+/* phones in portrait: toasts at the top, away from the thumb and the tab bar */
+@media (orientation:portrait) and (max-width:699px){
+  #toasts{top:max(12px,env(safe-area-inset-top));bottom:auto}
+  .toast{transform:translateY(-10px)}
+  .prow{grid-template-columns:minmax(0,1fr) 48px 60px 64px;padding-left:12px;padding-right:12px}
+}
+@media (prefers-reduced-motion:reduce){.d,.ear{animation:none;stroke-dashoffset:0}.toast,.meter i,.notif{transition:none;animation:none}}
 </style>
 </head>
-<body>
+<body data-page="home">
 <div id="flash"></div>
 
-<header>
-  <div>
-    <div class="clock" id="clock">--:--<small>--</small></div>
-    <div class="date" id="date"></div>
-  </div>
-  <div class="pcbox">
-    <div class="pcrow">
-      <select id="pcSel"><option value="">No PC online</option></select>
-      <button class="btn" id="rmPc" title="Disconnect this PC and block it" disabled>Remove</button>
+<div class="shell">
+  <aside class="side">
+    <header class="top">
+      <span class="logo">
+        <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true">
+          <path class="d" pathLength="1" d="M15 24C9 14 11 3 16 4C20 5 19 15 19 24"/>
+          <path class="d ear" pathLength="1" d="M25 24C31 14 29 3 24 4C20 5 21 15 21 24"/>
+          <rect class="d" pathLength="1" x="9" y="24" width="22" height="11" rx="5.5"/>
+        </svg>
+        <span class="word">tether</span>
+      </span>
+      <span class="conn" title="Connection to the server"><span class="dot" id="srvDot"></span><span id="srvTxt">Connecting</span></span>
+    </header>
+
+    <section class="clockbox">
+      <div class="clock" id="clock">--:--</div>
+      <div class="date" id="date"></div>
+    </section>
+
+    <div class="pcpick">
+      <label class="pcsel" title="PC">
+        <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <select id="pcSel" aria-label="PC"><option value="">No PC online</option></select>
+      </label>
+      <button class="ghost danger" id="rmPc" type="button" title="Disconnect this PC and block it" disabled>
+        <svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <span>Remove</span>
+      </button>
     </div>
-    <div class="conn"><span class="dot" id="srvDot"></span><span id="srvTxt">Connecting…</span></div>
-  </div>
-</header>
 
-<main>
-  <section class="page active" id="p-home">
-    <div class="tiles">
-      <div class="tile"><div class="k">CPU</div><div class="v" id="cpu">–</div><div class="bar"><i id="cpuBar"></i></div></div>
-      <div class="tile"><div class="k">RAM</div><div class="v" id="ram">–</div><div class="s" id="ramS"></div><div class="bar"><i id="ramBar"></i></div></div>
-      <div class="tile"><div class="k">Uptime</div><div class="v" id="up" style="font-size:20px">–</div><div class="s" id="host"></div></div>
-    </div>
-    <h2>Launch</h2>
-    <div class="actions" id="actions"><div class="empty">Select an online PC</div></div>
-    <h2>Latest notifications</h2>
-    <div id="homeNotifs"></div>
-  </section>
+    <nav aria-label="Sections">
+      <button type="button" data-p="home" class="on">
+        <svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>Home</button>
+      <button type="button" data-p="procs">
+        <svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Processes</button>
+      <button type="button" data-p="notifs">
+        <svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Alerts<span class="badge" id="badge" hidden></span></button>
+      <button type="button" data-p="settings">
+        <svg class="i" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</button>
+    </nav>
+  </aside>
 
-  <section class="page" id="p-procs">
-    <div class="ptools">
-      <input type="search" id="q" placeholder="Search processes">
-      <select id="sort"><option value="cpu">CPU</option><option value="mem">Memory</option><option value="name">Name</option></select>
-    </div>
-    <div class="proc phead"><div>Name</div><div class="c">CPU</div><div class="m">RAM</div><div></div></div>
-    <div id="procs"><div class="empty">No data yet</div></div>
-  </section>
+  <main>
+    <section class="page on" id="p-home">
+      <div class="home">
+        <div class="col1">
+          <div class="stats">
+            <div class="stat"><div class="k">CPU</div><div class="v" id="cpu">–</div><div class="s">&nbsp;</div><div class="meter"><i id="cpuBar"></i></div></div>
+            <div class="stat"><div class="k">RAM</div><div class="v" id="ram">–</div><div class="s" id="ramS"></div><div class="meter"><i id="ramBar"></i></div></div>
+            <div class="stat"><div class="k">Uptime</div><div class="v sm" id="up">–</div><div class="s" id="host"></div></div>
+          </div>
+          <h2>Launch</h2>
+          <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
+        </div>
+        <div class="col2">
+          <h2>Latest alerts</h2>
+          <div class="box list" id="homeNotifs"></div>
+        </div>
+      </div>
+    </section>
 
-  <section class="page" id="p-notifs">
-    <div style="display:flex;justify-content:flex-end;margin:8px 0"><button class="btn" id="clearN">Clear all</button></div>
-    <div id="allNotifs"></div>
-  </section>
+    <section class="page" id="p-procs">
+      <h2>Processes</h2>
+      <div class="box">
+        <div class="pbar">
+          <label class="search">
+            <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="q" placeholder="Search" aria-label="Search processes" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="seg" id="sortSeg" role="group" aria-label="Sort by"><button type="button" data-sort="cpu">CPU</button><button type="button" data-sort="mem">RAM</button><button type="button" data-sort="name">A–Z</button></div>
+        </div>
+        <div class="prow th"><div>Name</div><div class="c">CPU</div><div class="m">RAM</div><div></div></div>
+        <div id="procs"><div class="empty">No data yet</div></div>
+      </div>
+    </section>
 
-  <section class="page" id="p-settings">
-    <h2>Display</h2>
-    <div class="row"><div>Time format<div class="d">Saved on this device only</div></div><select id="sTime"><option value="24">24-hour</option><option value="12">12-hour</option></select></div>
-    <h2>Alerts</h2>
-    <div class="row"><div>Vibrate<div class="d">Android only, iPhone doesn't allow it</div></div><label class="sw"><input type="checkbox" id="sVib"><span></span></label></div>
-    <div class="row"><div>Sound</div><label class="sw"><input type="checkbox" id="sSnd"><span></span></label></div>
-    <div class="row"><div>Flash screen edge</div><label class="sw"><input type="checkbox" id="sFlash"><span></span></label></div>
-    <div class="row"><div>Keep screen on<div class="d" id="wlState">Off</div></div><label class="sw"><input type="checkbox" id="sWake"><span></span></label></div>
-    <div class="row"><div>Test alert</div><button class="btn" id="testA">Test</button></div>
-    <h2>Removed PCs</h2>
-    <div id="blockedList"></div>
-    <h2>Connection</h2>
-    <div class="row"><div>Signed in as<div class="d" id="meInfo">–</div></div></div>
-    <div class="row"><div>Server<div class="d" id="srvInfo">–</div></div><button class="btn" id="reconn">Reconnect</button></div>
-  </section>
-</main>
+    <section class="page" id="p-notifs">
+      <div class="head"><h2>Alerts</h2><button class="ghost sm" id="clearN" type="button">Clear all</button></div>
+      <div class="box list" id="allNotifs"></div>
+    </section>
 
-<nav>
-  <button data-p="home" class="active"><span class="i">⌂</span>Home</button>
-  <button data-p="procs"><span class="i">≡</span>Processes</button>
-  <button data-p="notifs"><span class="i">🔔</span>Notifications<span class="badge" id="badge"></span></button>
-  <button data-p="settings"><span class="i">⚙</span>Settings</button>
-</nav>
-<div id="toast"></div>
+    <section class="page" id="p-settings">
+      <h2>Display</h2>
+      <div class="box">
+        <div class="row"><div class="tx"><b>Time format</b><small>Saved on this device only</small></div>
+          <div class="seg" data-key="h24" role="group" aria-label="Time format"><button type="button" data-v="1">24h</button><button type="button" data-v="0">12h</button></div></div>
+        <div class="row"><div class="tx"><b>Keep screen on</b><small id="wlState">Off</small></div>
+          <div class="seg" data-key="wake" role="group" aria-label="Keep screen on"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+      </div>
+
+      <h2>When an alert arrives</h2>
+      <div class="box">
+        <div class="row"><div class="tx"><b>Vibrate</b><small>Android only, iPhone doesn't allow it</small></div>
+          <div class="seg" data-key="vib" role="group" aria-label="Vibrate"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+        <div class="row"><div class="tx"><b>Sound</b><small>Starts after your first tap on the page</small></div>
+          <div class="seg" data-key="snd" role="group" aria-label="Sound"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+        <div class="row"><div class="tx"><b>Flash screen edge</b></div>
+          <div class="seg" data-key="flash" role="group" aria-label="Flash screen edge"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+        <div class="row"><div class="tx"><b>Try it</b></div><button class="ghost sm" id="testA" type="button">Test alert</button></div>
+      </div>
+
+      <h2>Removed PCs</h2>
+      <div class="box" id="blockedList"></div>
+
+      <h2>Connection</h2>
+      <div class="box">
+        <div class="row"><div class="tx"><b>Signed in as</b><small id="meInfo">–</small></div></div>
+        <div class="row"><div class="tx"><b>Server</b><small id="srvInfo">–</small></div>
+          <button class="ghost sm" id="reconn" type="button">
+            <svg class="i" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Reconnect</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
 
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-  // ---------- settings (localStorage may be unavailable) ----------
+  // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
   const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true };
   let cfg = { ...defaults };
   try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
@@ -186,6 +363,7 @@
   let unread = 0;
   let current = cfg.pc;
   let page = "home";
+  let sortBy = "cpu";
   let blocked = new Set(); // PC names the owner removed; ignored until allowed again
 
   // ---------- clock ----------
@@ -201,7 +379,7 @@
   // ---------- audio / wake lock ----------
   // Browsers only allow sound (and on some, the wake lock) after a user gesture,
   // so these are unlocked on the first tap anywhere on the page.
-  let audioCtx = null;
+  let audioCtx = null, wakeLock = null;
   function unlock() {
     if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
@@ -209,16 +387,16 @@
   }
   document.addEventListener("pointerdown", unlock, { capture: true });
 
-  let wakeLock = null;
   async function wake(on) {
     try {
       if (on && "wakeLock" in navigator) {
         wakeLock = await navigator.wakeLock.request("screen");
         $("wlState").textContent = "On";
-        wakeLock.addEventListener("release", () => { $("wlState").textContent = "Released"; });
+        wakeLock.addEventListener("release", () => { wakeLock = null; $("wlState").textContent = "Released, tap the page to turn it back on"; });
       } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; $("wlState").textContent = "Off"; }
       else if (on) $("wlState").textContent = "Not supported in this browser";
-    } catch (e) { $("wlState").textContent = "Blocked: " + e.message; }
+      else $("wlState").textContent = "Off";
+    } catch (e) { $("wlState").textContent = "Waiting for a tap on the page"; }
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cfg.wake) wake(true); });
 
@@ -238,11 +416,14 @@
     if (cfg.flash) { $("flash").classList.add("on"); setTimeout(() => $("flash").classList.remove("on"), 900); }
   }
 
-  // ---------- toast ----------
-  let toastT;
-  function toast(msg, bad) {
-    const t = $("toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
-    clearTimeout(toastT); toastT = setTimeout(() => (t.className = ""), 2600);
+  // ---------- toasts ----------
+  function toast(msg, kind) {
+    const t = el("div", "toast" + (kind ? " " + kind : ""), msg);
+    const box = $("toasts");
+    box.append(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
+    setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 300); }, 2800);
   }
 
   // ---------- websocket ----------
@@ -264,8 +445,8 @@
       setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++));
     };
   }
-  function send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } toast("Not connected to server", true); return false; }
-  function setConn(on) { $("srvDot").classList.toggle("on", on); $("srvTxt").textContent = on ? "Server connected" : "Reconnecting…"; }
+  function send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } toast("Not connected to the server", "err"); return false; }
+  function setConn(on) { $("srvDot").classList.toggle("on", on); $("srvTxt").textContent = on ? "Online" : "Reconnecting"; }
   $("reconn").onclick = () => { try { ws.close(); } catch {} };
 
   function handle(m) {
@@ -273,7 +454,7 @@
       case "snapshot":
         blocked = new Set(m.blocked || []);
         $("meInfo").textContent = m.me || "–";
-        for (const [k, v] of pcs) v.online = false;
+        for (const v of pcs.values()) v.online = false;
         for (const p of m.pcs) pcs.set(p.pc, { ...(pcs.get(p.pc) || {}), online: true, info: p.info });
         for (const n of blocked) pcs.delete(n);
         notifs = m.notifs || [];
@@ -284,7 +465,7 @@
         pcs.delete(m.pc);
         if (current === m.pc) current = "";
         renderPcs(); renderAll(); renderBlocked();
-        toast("Removed " + m.pc);
+        toast("Removed " + m.pc, "ok");
         break;
       case "blocked": blocked = new Set(m.blocked || []); renderBlocked(); break;
       case "pc": {
@@ -310,11 +491,11 @@
         renderNotifs(); alertUser();
         break;
       case "notifs-cleared": notifs = []; renderNotifs(); break;
-      case "result": toast((m.ok ? "✓ " : "✕ ") + m.msg, !m.ok); break;
+      case "result": toast(m.msg, m.ok ? "ok" : "err"); break;
     }
   }
 
-  // ---------- rendering ----------
+  // ---------- PC picker ----------
   function renderPcs() {
     const sel = $("pcSel"); sel.replaceChildren();
     const names = [...pcs.keys()].sort();
@@ -328,12 +509,12 @@
 
   // Remove: first tap arms, second tap within 3 s disconnects and blocks the PC.
   let rmTimer;
-  function disarmRemove() { clearTimeout(rmTimer); $("rmPc").classList.remove("armed"); $("rmPc").textContent = "Remove"; }
+  function disarmRemove() { clearTimeout(rmTimer); $("rmPc").classList.remove("armed"); $("rmPc").querySelector("span").textContent = "Remove"; }
   $("rmPc").onclick = () => {
     if (!current) return;
     const b = $("rmPc");
     if (!b.classList.contains("armed")) {
-      b.classList.add("armed"); b.textContent = "Sure?";
+      b.classList.add("armed"); b.querySelector("span").textContent = "Sure?";
       rmTimer = setTimeout(disarmRemove, 3000);
       return;
     }
@@ -346,24 +527,26 @@
     if (!blocked.size) { box.replaceChildren(el("div", "empty", "None")); return; }
     box.replaceChildren(...[...blocked].sort().map((n) => {
       const r = el("div", "row");
-      const left = el("div", null, n); left.append(el("div", "d", "Can't connect until allowed"));
-      const b = el("button", "btn", "Allow");
+      const tx = el("div", "tx"); tx.append(el("b", null, n), el("small", null, "Can't connect until allowed"));
+      const b = el("button", "ghost sm", "Allow"); b.type = "button";
       b.onclick = () => send({ type: "allow-pc", pc: n });
-      r.append(left, b);
+      r.append(tx, b);
       return r;
     }));
   }
 
+  // ---------- home ----------
   function renderAll() { renderStats(); renderActions(); renderProcs(); }
 
   function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : `${h}h ${m}m`; }
+  function meter(id, pct) { const i = $(id); i.style.width = pct == null ? "0" : Math.min(100, pct) + "%"; i.classList.toggle("hot", pct != null && pct >= 85); }
   function renderStats() {
     const p = pcs.get(current), s = p && p.online && p.stats;
     $("cpu").textContent = s ? Math.round(s.cpu) + "%" : "–";
-    $("cpuBar").style.width = s ? s.cpu + "%" : "0";
+    meter("cpuBar", s ? s.cpu : null);
     $("ram").textContent = s ? Math.round(s.ram.percent) + "%" : "–";
     $("ramS").textContent = s ? `${s.ram.used.toFixed(1)} / ${s.ram.total.toFixed(1)} GB` : "";
-    $("ramBar").style.width = s ? s.ram.percent + "%" : "0";
+    meter("ramBar", s ? s.ram.percent : null);
     $("up").textContent = s ? fmtUp(s.uptime) : (p && !p.online ? "Offline" : "–");
     $("host").textContent = p && p.info ? (p.info.os || "") : "";
   }
@@ -371,30 +554,33 @@
   function renderActions() {
     const box = $("actions"); box.replaceChildren();
     const p = pcs.get(current);
-    if (!p || !p.online) { box.append(el("div", "empty", p ? "PC is offline" : "Select an online PC")); return; }
+    if (!p || !p.online) { box.append(el("div", "empty", p ? "This PC is offline" : "Select an online PC")); return; }
     const acts = (p.info && p.info.actions) || [];
-    if (!acts.length) { box.append(el("div", "empty", "No actions in the agent's config")); return; }
+    if (!acts.length) { box.append(el("div", "empty", "No launch buttons in the agent's config")); return; }
     for (const a of acts) {
-      const b = el("button", "act");
-      b.append(el("span", "i", a.icon || "▶"), el("span", "l", a.label || a.id));
+      const b = el("button", "act"); b.type = "button";
+      b.append(el("span", "em", a.icon || "▶"), el("span", "l", a.label || a.id));
       b.onclick = () => { if (send({ type: "cmd", pc: current, cmd: "launch", id: a.id })) toast("Launching " + (a.label || a.id) + "…"); };
       box.append(b);
     }
   }
 
+  // ---------- processes ----------
+  const armed = new Set();
   function renderProcs() {
     const box = $("procs");
     const p = pcs.get(current), s = p && p.online && p.stats;
-    if (!s || !s.procs) { box.replaceChildren(el("div", "empty", "No data yet")); return; }
-    const q = $("q").value.trim().toLowerCase(), sort = $("sort").value;
+    if (!s || !s.procs) { box.replaceChildren(el("div", "empty", p && !p.online ? "This PC is offline" : "No data yet")); return; }
+    const q = $("q").value.trim().toLowerCase();
     let list = s.procs.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.pid) === q);
-    list.sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b[sort] - a[sort]);
+    list.sort(sortBy === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b[sortBy] - a[sortBy]);
     list = list.slice(0, 150);
+    if (!list.length) { box.replaceChildren(el("div", "empty", "No matching process")); return; }
     const frag = document.createDocumentFragment();
     for (const x of list) {
-      const r = el("div", "proc");
+      const r = el("div", "prow");
       const n = el("div", "n", x.name); n.append(el("small", null, x.pid));
-      const end = el("button", "end", "End");
+      const end = el("button", "ghost sm danger", "End"); end.type = "button";
       end.onclick = () => {
         if (!end.classList.contains("armed")) {
           end.classList.add("armed"); end.textContent = "Sure?";
@@ -411,45 +597,54 @@
     }
     box.replaceChildren(frag);
   }
-  const armed = new Set();
-  $("q").oninput = renderProcs; $("sort").onchange = renderProcs;
+  $("q").oninput = renderProcs;
+  function paintSort() { $("sortSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sort === sortBy))); }
+  $("sortSeg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; sortBy = b.dataset.sort; paintSort(); renderProcs(); };
+  paintSort();
 
+  // ---------- notifications ----------
   function notifEl(n) {
     const d = el("div", "notif");
-    const top = el("div", "top");
+    const meta = el("div", "meta");
     const left = el("span"); left.append(el("span", "app", n.app || "App"), document.createTextNode(pcs.size > 1 ? "  · " + n.pc : ""));
-    top.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], { hour: cfg.h24 ? "2-digit" : "numeric", minute: "2-digit", hour12: !cfg.h24 })));
-    d.append(top);
+    meta.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], { hour: cfg.h24 ? "2-digit" : "numeric", minute: "2-digit", hour12: !cfg.h24 })));
+    d.append(meta);
     if (n.title) d.append(el("div", "t", n.title));
     if (n.body) d.append(el("div", "b", n.body));
     return d;
   }
   function renderNotifs() {
     const rev = [...notifs].reverse();
-    const home = $("homeNotifs"), all = $("allNotifs");
-    home.replaceChildren(...(rev.length ? rev.slice(0, 3).map(notifEl) : [el("div", "empty", "Nothing yet")]));
-    all.replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No notifications")]));
+    $("homeNotifs").replaceChildren(...(rev.length ? rev.slice(0, 4).map(notifEl) : [el("div", "empty", "Nothing yet")]));
+    $("allNotifs").replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No alerts")]));
   }
-  function updateBadge() { const b = $("badge"); b.textContent = unread; b.style.display = unread ? "block" : "none"; }
+  function updateBadge() { const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread; }
   $("clearN").onclick = () => send({ type: "clear-notifs" });
 
-  // ---------- nav ----------
+  // ---------- navigation ----------
   document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
     page = b.dataset.p;
-    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
-    document.querySelectorAll(".page").forEach((x) => x.classList.toggle("active", x.id === "p-" + page));
+    document.body.dataset.page = page;
+    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".page").forEach((x) => x.classList.toggle("on", x.id === "p-" + page));
     if (page === "notifs") { unread = 0; updateBadge(); }
     if (page === "procs") renderProcs();
     $("q").blur();
+    window.scrollTo(0, 0);
   });
 
-  // ---------- settings wiring ----------
-  for (const [id, key] of [["sVib", "vib"], ["sSnd", "snd"], ["sFlash", "flash"], ["sWake", "wake"]]) {
-    $(id).checked = cfg[key];
-    $(id).onchange = (e) => { cfg[key] = e.target.checked; save(); if (key === "wake") wake(cfg.wake); };
-  }
-  $("sTime").value = cfg.h24 ? "24" : "12";
-  $("sTime").onchange = (e) => { cfg.h24 = e.target.value === "24"; save(); tick(); renderNotifs(); };
+  // ---------- settings: segmented On/Off controls ----------
+  document.querySelectorAll(".seg[data-key]").forEach((seg) => {
+    const key = seg.dataset.key;
+    const paint = () => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "1") === !!cfg[key])));
+    paint();
+    seg.onclick = (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      cfg[key] = b.dataset.v === "1"; save(); paint();
+      if (key === "wake") wake(cfg.wake);
+      if (key === "h24") { tick(); renderNotifs(); }
+    };
+  });
   $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
 
   renderNotifs(); renderBlocked();
