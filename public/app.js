@@ -430,6 +430,8 @@
     if (!p || !p.online) { box.append(el("div", "empty", p ? "This PC is offline" : "Select an online PC")); return; }
     const acts = (p.info && p.info.actions) || [];
     if (!acts.length) { box.append(el("div", "empty", "No launch buttons in the agent's config")); return; }
+    // columns that fill the grid evenly (used on sideways phones): 6 buttons = 3 x 2, 8 = 4 x 2
+    box.style.setProperty("--cols", acts.length <= 4 ? acts.length : Math.min(5, Math.ceil(acts.length / 2)));
     for (const a of acts) {
       const b = el("button", "act"); b.type = "button";
       const st = el("span", "st", "Open");
@@ -627,10 +629,57 @@
   }
   wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
   placeClock();
-  // one screen's height, for the full-screen sections on sideways phones
-  const setPageH = () => document.documentElement.style.setProperty("--pageh", pager.clientHeight + "px");
-  setPageH();
-  addEventListener("resize", () => { setPageH(); pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth; });
+  const sideways = matchMedia("(orientation: landscape) and (max-height: 500px)");
+  // sideways phones: Home snaps one full-screen section at a time; remember which one is showing
+  // so a rotation lands back on it instead of somewhere in between
+  const homePage = $("p-home");
+  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")].filter((s) => !s.hidden);
+  let homeSection = 0, trackPause = 0;
+  homePage.addEventListener("scroll", () => {
+    if (Date.now() < trackPause) return;   // the browser re-snapping during a rotation
+    const top = homePage.scrollTop + 40;
+    const secs = homeSections();
+    let i = 0;
+    secs.forEach((s, k) => { if (s.offsetTop <= top) i = k; });
+    homeSection = i;
+  }, { passive: true });
+
+  // Sideways phones: iOS reports the same safe margin on both sides, but the Dynamic Island / notch
+  // is only on the side the top of the phone points to. Keep the full margin there and a small one
+  // on the other side. If the browser doesn't say which way the phone is turned, keep both.
+  function fitSides() {
+    const r = document.documentElement.style;
+    r.removeProperty("--padL"); r.removeProperty("--padR");
+    const o = typeof window.orientation === "number" ? window.orientation : null;
+    if (!sideways.matches || (o !== 90 && o !== -90)) return;
+    r.setProperty(o === 90 ? "--padR" : "--padL", "24px");   // 90: top of the phone (island) on the left
+  }
+  // Runs whenever the page area really changes size (rotation, address bar), after the browser has
+  // laid out the new size, so the values are never the old orientation's.
+  function restoreHome() {
+    const s = homeSections()[homeSection];
+    homePage.scrollTop = s ? s.offsetTop - (sideways.matches ? 0 : 8) : 0;
+  }
+  function relayout() {
+    trackPause = Date.now() + 500;
+    fitSides();
+    pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth;
+    restoreHome();
+    setTimeout(restoreHome, 150);   // again after the browser's own re-snap
+    paintAllSegs(); drawCharts();
+  }
+  // Rotation / resize: both the window event and a size observer schedule it (whichever comes first;
+  // some browsers postpone one of them mid-rotation). Same size twice = nothing to do.
+  let lastSize = "";
+  function onResize() {
+    const size = pager.clientWidth + "x" + pager.clientHeight;
+    if (size === lastSize) return;
+    lastSize = size;
+    setTimeout(relayout, 60);
+  }
+  new ResizeObserver(onResize).observe(pager);
+  addEventListener("resize", onResize);
+  addEventListener("orientationchange", () => setTimeout(relayout, 300));
 
   // ---------- segmented controls with a sliding pill ----------
   function paintSeg(seg, value) {

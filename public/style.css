@@ -330,7 +330,7 @@ body{overflow:hidden}
 .sideclock{display:contents}
 #pager{flex:1;min-height:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
 #pager::-webkit-scrollbar{display:none}
-.page{flex:0 0 100%;min-width:0;height:100%;overflow-x:hidden;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;overscroll-behavior-y:contain;container-type:inline-size;
+.page{position:relative;flex:0 0 100%;min-width:0;height:100%;overflow-x:hidden;overflow-y:auto;scroll-snap-align:start;scroll-snap-stop:always;overscroll-behavior-y:contain;container-type:inline-size;
   padding:4px max(18px,calc((100% - 920px) / 2)) calc(var(--navh) + 44px + env(safe-area-inset-bottom))}
 .page>h2:first-child,.page>.head:first-child{margin-top:14px}
 .clockslot .clockbox{padding-top:8px}
@@ -413,9 +413,14 @@ body{overflow:hidden}
   .page{padding:0 max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));scroll-snap-type:y mandatory}
   .page>h2:first-child,.page>.head:first-child{margin-top:10px}
   #p-home .home{display:block;margin:0}
-  .clockslot,#p-home .sect{min-height:var(--pageh,100%);scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:6px 0 10px}
+  /* sections are direct children of the page here, each exactly one page tall (pure CSS, so it
+     follows a rotation immediately) */
+  #p-home .home,#p-home .col1,#p-home .col2{display:contents}
+  #p-home{padding-bottom:0}
+  .clockslot,#p-home .sect{box-sizing:border-box;min-height:100%;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:6px 0 max(10px,env(safe-area-inset-bottom))}
   #p-home .sect>h2{margin-top:0}
   /* clock on the left, stats on the right */
+  .clockslot{height:100%;overflow:hidden}
   .clockslot .clockbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:". strips" "clock strips" "minute strips" "date strips" ". strips";column-gap:clamp(18px,4vw,40px);align-content:center;padding:0;margin:0}
   .clockslot .clock{grid-area:clock;font-size:clamp(72px,min(15vw,34vh),170px)}
   .clockslot .minute{grid-area:minute;margin-top:16px}
@@ -426,4 +431,37 @@ body{overflow:hidden}
   .pgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .pgrid .btn.cancel{grid-column:1/-1}
   #toasts{bottom:max(14px,env(safe-area-inset-bottom))}
+}
+
+/* ---------- phones held sideways: fill each screen ---------- */
+@media (orientation:landscape) and (max-height:500px){
+  /* app.js sets --padL / --padR: full safe area on the Dynamic Island side, 24px on the other */
+  .side,.page{padding-left:var(--padL,max(12px,env(safe-area-inset-left)));padding-right:var(--padR,max(12px,env(safe-area-inset-right)))}
+
+  /* clock screen: bigger clock, stat rows spread over the full height */
+  .clockslot .clockbox{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+  .clockslot .clock{font-size:clamp(80px,min(15.5vw,42vh),210px)}
+  .clockslot .strips{align-self:stretch;display:flex;flex-direction:column;justify-content:center;border-top:0}
+  .clockslot .dlines{display:contents}
+  .clockslot .sr{flex:0 1 50px;height:auto;min-height:32px}
+  .clockslot .sv{font-size:19px}
+  .clockslot .sk{font-size:11.5px}
+
+  /* the other sections: title on top, content takes the rest of the screen */
+  #p-home .sect{justify-content:flex-start;padding:8px 0 max(12px,env(safe-area-inset-bottom))}
+  #p-home .sect>h2{flex:none;margin:0 2px 10px}
+  #actions,#powerWrap>.card,#mediaWrap>.card,#clipWrap>.card{flex:1;min-height:0}
+  .acts{grid-template-columns:repeat(var(--cols,3),minmax(0,1fr));grid-auto-rows:minmax(64px,1fr);align-content:stretch}
+  .act{height:auto;padding:16px 18px}
+  .act .l{font-size:clamp(17px,2.5vw,24px)}
+  .power{display:flex;flex-direction:column}
+  .pgrid{flex:1;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:1fr auto}
+  .pgrid .btn{height:100%;min-height:0;font-size:clamp(16px,2.3vw,22px)}
+  .pgrid .btn.cancel{height:auto;min-height:44px}
+  .media{display:flex;flex-direction:column;justify-content:space-between;padding:18px 22px}
+  .art{width:clamp(64px,16vh,96px);height:clamp(64px,16vh,96px)}
+  .npt{font-size:clamp(19px,2.8vw,28px)} .npa{font-size:clamp(14px,1.9vw,18px)}
+  .mctl{gap:clamp(22px,5vw,48px)} .mb{width:56px;height:56px} .mb.play{width:74px;height:74px}
+  .clip{display:flex;flex-direction:column}
+  .cliptext{flex:1;max-height:none}
 }
