@@ -32,7 +32,8 @@ Workers & Pages → pc-panel → Settings → Domains & Routes → **Add** → *
 
 ```bash
 cd worker
-# edit wrangler.toml: ACCESS_TEAM_DOMAIN, ACCESS_AUD (the domain is added in the dashboard, step 1D)
+# ACCESS_TEAM_DOMAIN and ACCESS_AUD are set in the dashboard (Settings → Variables and Secrets, type Text);
+# wrangler.toml has keep_vars = true so deploys leave them alone. The domain is added in step 1D.
 npm install
 npx wrangler login
 npx wrangler deploy

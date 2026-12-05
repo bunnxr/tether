@@ -8,6 +8,9 @@ compatibility_date = "2025-09-01"
 workers_dev = false
 preview_urls = false
 
+# Don't wipe the variables set in the dashboard on every deploy.
+keep_vars = true
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
@@ -21,10 +24,7 @@ class_name = "Hub"
 tag = "v1"
 new_sqlite_classes = ["Hub"]
 
-[vars]
-# Zero Trust → Settings → Custom Pages / team domain, e.g. "bunnxr.cloudflareaccess.com"
-ACCESS_TEAM_DOMAIN = "YOURTEAM.cloudflareaccess.com"
-# Zero Trust → Access → Applications → pc-panel → Overview → "Application Audience (AUD) Tag"
-ACCESS_AUD = "PASTE_AUD_TAG_HERE"
-
-# Secret (not in this file):  npx wrangler secret put AGENT_TOKEN
+# Variables live in the dashboard only (Settings → Variables and Secrets):
+#   ACCESS_TEAM_DOMAIN  e.g. "bunnxr.cloudflareaccess.com"
+#   ACCESS_AUD          Access app → Overview → "Application Audience (AUD) Tag"
+#   AGENT_TOKEN         type Secret
