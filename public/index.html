@@ -26,9 +26,11 @@
         <svg viewBox="2.5 2 35 35" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" aria-hidden="true"><path d="M15 24C9 14 11 3 16 4C20 5 19 15 19 24"/><path d="M25 24C31 14 29 3 24 4C20 5 21 15 21 24"/><rect x="9" y="24" width="22" height="11" rx="5.5"/></svg>
         tether <span>by bunnxr</span>
       </span>
+      <button class="curpc" id="curPc" type="button" title="Switch or manage PCs"><span class="dot" id="pcDot"></span><span id="curPcName">No PC</span></button>
       <span class="conn" title="Connection to the server"><span class="dot" id="srvDot"></span><span id="srvTxt">connecting</span></span>
     </div>
 
+    <div id="sideClock" class="sideclock">
     <section class="clockbox" aria-label="Clock">
       <div class="clock" id="clock" role="timer" aria-live="off">
         <span class="hm"><span class="slot" id="h1"></span><span class="slot" id="h2"></span><span class="colon">:</span><span class="slot" id="m1"></span><span class="slot" id="m2"></span></span>
@@ -45,32 +47,23 @@
         <div id="diskList" class="dlines"></div>
       </div>
     </section>
-
-    <div class="pcpick">
-      <label class="pcsel" title="PC">
-        <span class="dot" id="pcDot"></span>
-        <select id="pcSel" aria-label="PC"><option value="">No PC online</option></select>
-      </label>
-      <button class="btn danger" id="rmPc" type="button" title="Disconnect this PC and block it" disabled>
-        <svg class="i" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        <span>Remove</span>
-      </button>
     </div>
 
     <nav aria-label="Sections">
       <button type="button" data-p="home" class="on">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>Home</button>
-      <button type="button" data-p="procs">
-        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Processes</button>
       <button type="button" data-p="notifs">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Alerts<span class="badge" id="badge" hidden></span></button>
+      <button type="button" data-p="procs">
+        <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Processes</button>
       <button type="button" data-p="settings">
         <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>Settings</button>
     </nav>
   </aside>
 
-  <main>
-    <section class="page on" id="p-home">
+  <main id="pager">
+    <section class="page" id="p-home">
+      <div id="clockSlot" class="clockslot"></div>
       <div class="home">
         <div class="col1">
           <h2>Launch</h2>
@@ -149,6 +142,11 @@
       </div>
     </section>
 
+    <section class="page" id="p-notifs">
+      <div class="head"><h2>Alerts</h2><button class="btn sm" id="clearN" type="button">Clear all</button></div>
+      <div class="card list" id="allNotifs"></div>
+    </section>
+
     <section class="page" id="p-procs">
       <h2>Processes</h2>
       <div class="card">
@@ -164,12 +162,14 @@
       </div>
     </section>
 
-    <section class="page" id="p-notifs">
-      <div class="head"><h2>Alerts</h2><button class="btn sm" id="clearN" type="button">Clear all</button></div>
-      <div class="card list" id="allNotifs"></div>
-    </section>
-
     <section class="page" id="p-settings">
+      <h2>PCs</h2>
+      <div class="card pclist" id="pcList"></div>
+      <p class="pagehelp">Tap a PC to show it. Remove disconnects it and keeps it out until you allow it again below.</p>
+
+      <h2>Removed PCs</h2>
+      <div class="card" id="blockedList"></div>
+
       <h2>Display</h2>
       <div class="card">
         <div class="row"><div class="tx"><b>Theme</b><small>OLED is pure black, easiest on OLED phone screens</small></div>
@@ -190,9 +190,6 @@
           <div class="seg" data-key="flash" role="group" aria-label="Flash screen edge"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
         <div class="row"><div class="tx"><b>Try it</b></div><button class="btn sm" id="testA" type="button">Test alert</button></div>
       </div>
-
-      <h2>Removed PCs</h2>
-      <div class="card" id="blockedList"></div>
 
       <h2>Connection</h2>
       <div class="card">

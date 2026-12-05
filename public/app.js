@@ -213,32 +213,31 @@
   const cur = () => pcs.get(current);
   const caps = () => { const p = cur(); return (p && p.info && p.info.caps) || {}; };
 
-  // ---------- PC picker ----------
+  // ---------- PCs: top-bar name + the list on the last page ----------
   function renderPcs() {
-    const sel = $("pcSel"); sel.replaceChildren();
     const names = [...pcs.keys()].sort();
-    disarmRemove();
-    if (!names.length) { sel.append(new Option("No PC online", "")); current = ""; $("rmPc").disabled = true; $("pcDot").classList.remove("on"); return; }
-    if (!current || !pcs.has(current)) current = names.find((n) => pcs.get(n).online) || names[0];
-    for (const n of names) sel.append(new Option(n + (pcs.get(n).online ? "" : "  (offline)"), n, false, n === current));
-    $("rmPc").disabled = false;
-    $("pcDot").classList.toggle("on", !!pcs.get(current).online);
+    if (!names.length) current = "";
+    else if (!current || !pcs.has(current)) current = names.find((n) => pcs.get(n).online) || names[0];
+    const p = cur();
+    $("curPcName").textContent = current || "No PC";
+    $("pcDot").classList.toggle("on", !!(p && p.online));
+    const box = $("pcList");
+    if (!names.length) { box.replaceChildren(el("div", "empty", "No PC connected yet. Run the agent on a PC and enter your email.")); return; }
+    box.replaceChildren(...names.map((n) => {
+      const q = pcs.get(n), info = q.info || {};
+      const r = el("div", "pcrow" + (n === current ? " cur" : ""));
+      const tx = el("div", "tx");
+      tx.append(el("b", null, n), el("small", null, [q.online ? "online" : "offline", info.ip, info.os].filter(Boolean).join(" · ")));
+      const rm = el("button", "btn sm danger", "Remove"); rm.type = "button";
+      rm.onclick = (ev) => { ev.stopPropagation(); armTap(rm, () => send({ type: "remove-pc", pc: n })); };
+      r.append(el("span", "dot" + (q.online ? " on" : "")), tx);
+      if (n === current) r.append(el("span", "pctag", "Showing"));
+      r.append(rm);
+      r.onclick = () => { if (current === n) return; current = n; cfg.pc = n; save(); renderPcs(); renderAll(); toast("Showing " + n); };
+      return r;
+    }));
   }
-  $("pcSel").onchange = (e) => { current = e.target.value; cfg.pc = current; save(); renderPcs(); renderAll(); };
-
-  let rmTimer;
-  function disarmRemove() { clearTimeout(rmTimer); $("rmPc").classList.remove("armed"); $("rmPc").querySelector("span").textContent = "Remove"; }
-  $("rmPc").onclick = () => {
-    if (!current) return;
-    const b = $("rmPc");
-    if (!b.classList.contains("armed")) {
-      b.classList.add("armed"); b.querySelector("span").textContent = "Sure?";
-      rmTimer = setTimeout(disarmRemove, 3000);
-      return;
-    }
-    disarmRemove();
-    send({ type: "remove-pc", pc: current });
-  };
+  $("curPc").onclick = () => goTo("settings");
 
   // generic two-tap confirm for text buttons
   function armTap(b, fn) {
@@ -589,20 +588,46 @@
     if (++secN % 15 === 0) renderClip();
   }
 
-  // ---------- navigation ----------
-  document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
-    if (page === b.dataset.p) return;
-    page = b.dataset.p;
-    document.body.dataset.page = page;
-    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
-    document.querySelectorAll(".page").forEach((x) => x.classList.toggle("on", x.id === "p-" + page));
-    if (page === "notifs") { unread = 0; updateBadge(); }
-    if (page === "procs") renderProcs();
-    if (page === "home") requestAnimationFrame(drawCharts);
-    $("q").blur();
-    window.scrollTo(0, 0);
+  // ---------- pages: swipe or tap a tab ----------
+  // The pages sit side by side in #pager and snap; the tab bar follows the swipe, and tapping a tab
+  // slides to its page. Order: Home, Alerts, Processes, Settings & PCs.
+  const PAGES = ["home", "notifs", "procs", "settings"];
+  const pager = $("pager");
+  let navLock = 0;
+  function setPage(p) {
+    if (page === p) return;
+    page = p;
+    document.body.dataset.page = p;
+    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.p === p));
+    if (p === "notifs") { unread = 0; updateBadge(); }
+    if (p === "procs") renderProcs(); else $("q").blur();
+    if (p === "home") requestAnimationFrame(drawCharts);
     requestAnimationFrame(paintAllSegs);
-  });
+  }
+  function goTo(p, smooth = true) {
+    const i = PAGES.indexOf(p);
+    if (i < 0) return;
+    navLock = Date.now() + 700;   // ignore the pages passed on the way
+    pager.scrollTo({ left: i * pager.clientWidth, behavior: smooth && !reduced ? "smooth" : "auto" });
+    setPage(p);
+  }
+  document.querySelectorAll("nav button").forEach((b) => b.onclick = () => goTo(b.dataset.p));
+  pager.addEventListener("scroll", () => {
+    if (Date.now() < navLock) return;
+    const p = PAGES[Math.round(pager.scrollLeft / pager.clientWidth)];
+    if (p) setPage(p);
+  }, { passive: true });
+
+  // the clock + stats sit in the sidebar on wide screens and at the top of Home on phones
+  const wide = matchMedia("(orientation: landscape) and (min-width: 600px)");
+  function placeClock() {
+    const box = document.querySelector(".clockbox");
+    const target = wide.matches ? $("sideClock") : $("clockSlot");
+    if (box.parentElement !== target) { target.append(box); requestAnimationFrame(drawCharts); }
+  }
+  wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
+  placeClock();
+  addEventListener("resize", () => { pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth; });
 
   // ---------- segmented controls with a sliding pill ----------
   function paintSeg(seg, value) {
@@ -644,7 +669,7 @@
   applyTheme();
   (function loop() { tick(); setTimeout(loop, 1000 - (Date.now() % 1000) + 8); })();
   paintAllSegs();
-  renderNotifs(); renderBlocked(); renderAll();
+  renderNotifs(); renderBlocked(); renderPcs(); renderAll();
   if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
   connect();
 })();
