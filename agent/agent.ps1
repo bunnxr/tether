@@ -22,7 +22,9 @@
   "Now playing" needs Windows PowerShell 5.1 (the blue one). In PowerShell 7 the media buttons still
   work through media keys, but the title and artist can't be read.
 #>
-param([switch]$Reset, [ValidateSet("on", "off")][string]$Power)
+# No validation attributes here: with "irm | iex" this line runs as plain variable declarations, and an
+# attribute like ValidateSet would reject the empty default. -Power is checked inside instead.
+param([switch]$Reset, [string]$Power)
 
 & {
 # ======================= SETTINGS =======================
@@ -87,7 +89,10 @@ if ($Config.email -notmatch $EmailRe) {
     Write-Host "Saved. To change it later, run the script with -Reset."
     Write-Host ""
 }
-if ($Power) { $Config.powerOff = ($Power -eq "off") }
+if ($Power) {
+    if ($Power -notin @("on", "off")) { Write-Host "-Power must be on or off" -ForegroundColor Red; return }
+    $Config.powerOff = ($Power -eq "off")
+}
 $Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8
 $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
