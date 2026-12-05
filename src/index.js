@@ -1,5 +1,13 @@
-// PC Panel — Cloudflare Worker + Durable Object relay
-// Browser (behind Cloudflare Access)  <──ws──>  Hub DO  <──ws──>  Python agent on each PC
+// Tether — Cloudflare Worker + Durable Object relay
+// Browser (behind Cloudflare Access) <──ws──> Hub DO (one per owner email) <──ws──> PowerShell agent on each PC
+//
+// Every owner gets their own Hub, named after their email. A browser joins the Hub of the email it
+// logged in with through Access; an agent joins the Hub of the email it was set up with. Nobody can
+// reach another owner's PCs, notifications or commands.
+//
+// Everything is behind Cloudflare Access except /ws/agent, which has an Access Bypass rule (see README).
+// An agent is accepted when its email matches the value of one of the Worker's *_TOKEN variables,
+// e.g. BUNNXR_TOKEN = "ibunnxr@gmail.com".
 import { DurableObject } from "cloudflare:workers";
 
 const PC_NAME_RE = /^[A-Za-z0-9._-]{1,40}$/;
@@ -8,38 +16,51 @@ const MAX_NOTIFS = 50;
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const path = url.pathname;
 
-    // Fail closed: every request must carry a valid Cloudflare Access JWT.
-    if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || env.ACCESS_AUD.startsWith("PASTE")) {
-      return new Response("Access not configured: set ACCESS_TEAM_DOMAIN and ACCESS_AUD in wrangler.toml", { status: 500 });
-    }
-    if (!(await verifyAccessJwt(req, env))) {
-      return new Response("Forbidden", { status: 403 });
-    }
-
-    if (url.pathname === "/ws/ui" || url.pathname === "/ws/agent") {
-      if (req.headers.get("Upgrade") !== "websocket") {
-        return new Response("Expected WebSocket", { status: 426 });
-      }
-      const hub = env.HUB.get(env.HUB.idFromName("main"));
+    // ================= agents: bypass Access, checked by owner email =================
+    if (path === "/ws/agent") {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
+      const auth = req.headers.get("Authorization") || "";
+      const email = auth.startsWith("Bearer ") ? auth.slice(7).trim().toLowerCase() : "";
+      if (!email || !agentEmails(env).has(email)) return new Response("Unknown owner email", { status: 401 });
+      const pc = url.searchParams.get("pc") || "";
+      if (!PC_NAME_RE.test(pc)) return new Response("Bad pc name", { status: 400 });
       const fwd = new URL(req.url);
+      fwd.search = "?role=agent&pc=" + encodeURIComponent(pc);
+      return hubFor(env, email).fetch(new Request(fwd, req));
+    }
 
-      if (url.pathname === "/ws/agent") {
-        if (!env.AGENT_TOKEN) return new Response("AGENT_TOKEN secret not set", { status: 500 });
-        const auth = req.headers.get("Authorization") || "";
-        if (!safeEqual(auth, "Bearer " + env.AGENT_TOKEN)) return new Response("Bad agent token", { status: 401 });
-        const pc = url.searchParams.get("pc") || "";
-        if (!PC_NAME_RE.test(pc)) return new Response("Bad pc name", { status: 400 });
-        fwd.searchParams.set("role", "agent");
-      } else {
-        fwd.search = "?role=ui";
-      }
-      return hub.fetch(new Request(fwd, req));
+    // ================= everything else: needs a valid Access login (fails closed) =================
+    if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
+      return new Response("Access not configured: set ACCESS_TEAM_DOMAIN and ACCESS_AUD in the dashboard", { status: 500 });
+    }
+    const claims = await verifyAccessJwt(req, env);
+    const me = claims && typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+    if (!me) return new Response("Forbidden", { status: 403 });
+
+    if (path === "/ws/ui") {
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
+      const fwd = new URL(req.url);
+      fwd.search = "?role=ui&me=" + encodeURIComponent(me);
+      return hubFor(env, me).fetch(new Request(fwd, req));
     }
 
     return env.ASSETS.fetch(req);
   },
 };
+
+function hubFor(env, email) { return env.HUB.get(env.HUB.idFromName("owner:" + email)); }
+
+// Emails allowed to run agents: the values of every variable/secret whose name ends in _TOKEN.
+function agentEmails(env) {
+  const set = new Set();
+  for (const [k, v] of Object.entries(env)) {
+    if (/_TOKEN$/i.test(k) && typeof v === "string" && v.includes("@")) set.add(v.trim().toLowerCase());
+  }
+  return set;
+}
+
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
@@ -51,25 +72,27 @@ export class Hub extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     const role = url.searchParams.get("role");
-    const [client, server] = Object.values(new WebSocketPair());
 
     if (role === "agent") {
       const pc = url.searchParams.get("pc");
+      if ((await this.blocked()).includes(pc)) return new Response("This PC was removed by its owner", { status: 403 });
+      const [client, server] = Object.values(new WebSocketPair());
       for (const old of this.ctx.getWebSockets("agent:" + pc)) {
         try { old.close(4000, "replaced by new connection"); } catch {}
       }
       this.ctx.acceptWebSocket(server, ["agent", "agent:" + pc]);
       server.serializeAttachment({ role: "agent", pc });
       this.send(server, { type: "watch", on: this.uis().length > 0 });
-    } else {
-      this.ctx.acceptWebSocket(server, ["ui"]);
-      server.serializeAttachment({ role: "ui" });
-      this.send(server, await this.snapshot());
-      this.toAgents({ type: "watch", on: true });
+      return new Response(null, { status: 101, webSocket: client });
     }
+
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, ["ui"]);
+    server.serializeAttachment({ role: "ui", me: url.searchParams.get("me") || "" });
+    this.send(server, await this.snapshot(url.searchParams.get("me") || ""));
+    this.toAgents({ type: "watch", on: true });
     return new Response(null, { status: 101, webSocket: client });
   }
-
   async webSocketMessage(ws, raw) {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
@@ -116,9 +139,27 @@ export class Hub extends DurableObject {
         break;
       }
       case "refresh":
-        this.send(ws, await this.snapshot());
+        this.send(ws, await this.snapshot((ws.deserializeAttachment() || {}).me || ""));
         this.toAgents({ type: "refresh" });
         break;
+      case "remove-pc": {
+        // Disconnect a PC and keep it out until the owner allows it again.
+        const pc = String(msg.pc || "");
+        if (!PC_NAME_RE.test(pc)) return;
+        const blocked = await this.blocked();
+        if (!blocked.includes(pc)) blocked.push(pc);
+        await this.ctx.storage.put("blocked", blocked.slice(-200));
+        await this.ctx.storage.delete("pc:" + pc);
+        for (const a of this.ctx.getWebSockets("agent:" + pc)) { try { a.close(4003, "removed by owner"); } catch {} }
+        this.broadcast({ type: "pc-removed", pc, blocked });
+        break;
+      }
+      case "allow-pc": {
+        const blocked = (await this.blocked()).filter((x) => x !== msg.pc);
+        await this.ctx.storage.put("blocked", blocked);
+        this.broadcast({ type: "blocked", blocked });
+        break;
+      }
       case "clear-notifs":
         await this.ctx.storage.put("notifs", []);
         this.broadcast({ type: "notifs-cleared" });
@@ -145,7 +186,9 @@ export class Hub extends DurableObject {
     }
   }
 
-  async snapshot() {
+  async blocked() { return (await this.ctx.storage.get("blocked")) || []; }
+
+  async snapshot(me) {
     const pcs = [];
     const seen = new Set();
     for (const ws of this.ctx.getWebSockets("agent")) {
@@ -154,7 +197,7 @@ export class Hub extends DurableObject {
       seen.add(pc);
       pcs.push({ pc, online: true, info: (await this.ctx.storage.get("pc:" + pc)) || {} });
     }
-    return { type: "snapshot", pcs, notifs: (await this.ctx.storage.get("notifs")) || [] };
+    return { type: "snapshot", me, pcs, blocked: await this.blocked(), notifs: (await this.ctx.storage.get("notifs")) || [] };
   }
 
   uis() { return this.ctx.getWebSockets("ui"); }
@@ -175,13 +218,6 @@ function sanitizeInfo(info) {
   return { host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), actions };
 }
 
-function safeEqual(a, b) {
-  const enc = new TextEncoder();
-  const x = enc.encode(a), y = enc.encode(b);
-  if (x.byteLength !== y.byteLength) return false;
-  return crypto.subtle.timingSafeEqual(x, y);
-}
-
 let jwks = { keys: null, at: 0 };
 async function accessKeys(team, force = false) {
   if (!force && jwks.keys && Date.now() - jwks.at < 3600_000) return jwks.keys;
@@ -197,12 +233,13 @@ function b64url(s) {
   return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 }
 
+// Returns the token's claims (including the user's email) when valid, otherwise null.
 async function verifyAccessJwt(req, env) {
   try {
     const token = req.headers.get("Cf-Access-Jwt-Assertion");
-    if (!token) return false;
+    if (!token) return null;
     const [h, p, s] = token.split(".");
-    if (!h || !p || !s) return false;
+    if (!h || !p || !s) return null;
     const dec = new TextDecoder();
     const header = JSON.parse(dec.decode(b64url(h)));
     const payload = JSON.parse(dec.decode(b64url(p)));
@@ -210,19 +247,19 @@ async function verifyAccessJwt(req, env) {
     let keys = await accessKeys(env.ACCESS_TEAM_DOMAIN);
     let jwk = keys.find((k) => k.kid === header.kid);
     if (!jwk) { keys = await accessKeys(env.ACCESS_TEAM_DOMAIN, true); jwk = keys.find((k) => k.kid === header.kid); }
-    if (!jwk) return false;
+    if (!jwk) return null;
 
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(s), new TextEncoder().encode(h + "." + p));
-    if (!ok) return false;
+    if (!ok) return null;
 
     const now = Date.now() / 1000;
-    if (typeof payload.exp === "number" && payload.exp < now) return false;
+    if (typeof payload.exp !== "number" || payload.exp < now) return null;
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (!aud.includes(env.ACCESS_AUD)) return false;
-    if (payload.iss && payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return false;
-    return true;
+    if (!aud.includes(env.ACCESS_AUD)) return null;
+    if (payload.iss && payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return null;
+    return payload;
   } catch {
-    return false;
+    return null;
   }
 }

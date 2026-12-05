@@ -23,6 +23,10 @@
   .clock small { font-size: 22px; color: var(--dim); margin-left: 4px; }
   .date { color: var(--dim); margin-top: 6px; }
   .pcbox { text-align: right; }
+  .pcrow { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+  #rmPc { padding: 8px 10px; font-size: 13px; color: var(--bad); }
+  #rmPc.armed { background: var(--bad); color: #fff; }
+  #rmPc:disabled { opacity: .35; }
   select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; max-width: 46vw; }
   .conn { font-size: 12px; color: var(--dim); margin-top: 6px; display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); display: inline-block; }
@@ -105,7 +109,10 @@
     <div class="date" id="date"></div>
   </div>
   <div class="pcbox">
-    <select id="pcSel"><option value="">No PC online</option></select>
+    <div class="pcrow">
+      <select id="pcSel"><option value="">No PC online</option></select>
+      <button class="btn" id="rmPc" title="Disconnect this PC and block it" disabled>Remove</button>
+    </div>
     <div class="conn"><span class="dot" id="srvDot"></span><span id="srvTxt">Connecting…</span></div>
   </div>
 </header>
@@ -146,7 +153,10 @@
     <div class="row"><div>Flash screen edge</div><label class="sw"><input type="checkbox" id="sFlash"><span></span></label></div>
     <div class="row"><div>Keep screen on<div class="d" id="wlState">Off</div></div><label class="sw"><input type="checkbox" id="sWake"><span></span></label></div>
     <div class="row"><div>Test alert</div><button class="btn" id="testA">Test</button></div>
+    <h2>Removed PCs</h2>
+    <div id="blockedList"></div>
     <h2>Connection</h2>
+    <div class="row"><div>Signed in as<div class="d" id="meInfo">–</div></div></div>
     <div class="row"><div>Server<div class="d" id="srvInfo">–</div></div><button class="btn" id="reconn">Reconnect</button></div>
   </section>
 </main>
@@ -176,6 +186,7 @@
   let unread = 0;
   let current = cfg.pc;
   let page = "home";
+  let blocked = new Set(); // PC names the owner removed; ignored until allowed again
 
   // ---------- clock ----------
   function tick() {
@@ -260,12 +271,24 @@
   function handle(m) {
     switch (m.type) {
       case "snapshot":
+        blocked = new Set(m.blocked || []);
+        $("meInfo").textContent = m.me || "–";
         for (const [k, v] of pcs) v.online = false;
         for (const p of m.pcs) pcs.set(p.pc, { ...(pcs.get(p.pc) || {}), online: true, info: p.info });
+        for (const n of blocked) pcs.delete(n);
         notifs = m.notifs || [];
-        renderPcs(); renderNotifs(); renderAll();
+        renderPcs(); renderNotifs(); renderAll(); renderBlocked();
         break;
+      case "pc-removed":
+        blocked = new Set(m.blocked || []);
+        pcs.delete(m.pc);
+        if (current === m.pc) current = "";
+        renderPcs(); renderAll(); renderBlocked();
+        toast("Removed " + m.pc);
+        break;
+      case "blocked": blocked = new Set(m.blocked || []); renderBlocked(); break;
       case "pc": {
+        if (blocked.has(m.pc)) break;
         const p = pcs.get(m.pc) || {};
         p.online = m.online; if (m.info) p.info = m.info;
         if (!m.online) p.stats = null;
@@ -274,6 +297,7 @@
         break;
       }
       case "stats": {
+        if (blocked.has(m.pc)) break;
         const p = pcs.get(m.pc) || { online: true, info: {} };
         p.stats = m; p.online = true; pcs.set(m.pc, p);
         if (!current) renderPcs();
@@ -294,11 +318,41 @@
   function renderPcs() {
     const sel = $("pcSel"); sel.replaceChildren();
     const names = [...pcs.keys()].sort();
-    if (!names.length) { sel.append(new Option("No PC online", "")); current = ""; return; }
+    disarmRemove();
+    if (!names.length) { sel.append(new Option("No PC online", "")); current = ""; $("rmPc").disabled = true; return; }
     if (!current || !pcs.has(current)) current = names.find((n) => pcs.get(n).online) || names[0];
     for (const n of names) sel.append(new Option((pcs.get(n).online ? "● " : "○ ") + n, n, false, n === current));
+    $("rmPc").disabled = false;
   }
-  $("pcSel").onchange = (e) => { current = e.target.value; cfg.pc = current; save(); renderAll(); };
+  $("pcSel").onchange = (e) => { current = e.target.value; cfg.pc = current; save(); disarmRemove(); renderAll(); };
+
+  // Remove: first tap arms, second tap within 3 s disconnects and blocks the PC.
+  let rmTimer;
+  function disarmRemove() { clearTimeout(rmTimer); $("rmPc").classList.remove("armed"); $("rmPc").textContent = "Remove"; }
+  $("rmPc").onclick = () => {
+    if (!current) return;
+    const b = $("rmPc");
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed"); b.textContent = "Sure?";
+      rmTimer = setTimeout(disarmRemove, 3000);
+      return;
+    }
+    disarmRemove();
+    send({ type: "remove-pc", pc: current });
+  };
+
+  function renderBlocked() {
+    const box = $("blockedList");
+    if (!blocked.size) { box.replaceChildren(el("div", "empty", "None")); return; }
+    box.replaceChildren(...[...blocked].sort().map((n) => {
+      const r = el("div", "row");
+      const left = el("div", null, n); left.append(el("div", "d", "Can't connect until allowed"));
+      const b = el("button", "btn", "Allow");
+      b.onclick = () => send({ type: "allow-pc", pc: n });
+      r.append(left, b);
+      return r;
+    }));
+  }
 
   function renderAll() { renderStats(); renderActions(); renderProcs(); }
 
@@ -398,7 +452,7 @@
   $("sTime").onchange = (e) => { cfg.h24 = e.target.value === "24"; save(); tick(); renderNotifs(); };
   $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
 
-  renderNotifs();
+  renderNotifs(); renderBlocked();
   if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
   connect();
 })();

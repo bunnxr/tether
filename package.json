@@ -1,5 +1,5 @@
 {
-  "name": "pc-panel",
+  "name": "tether",
   "private": true,
   "scripts": {
     "deploy": "wrangler deploy",

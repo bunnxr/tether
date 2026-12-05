@@ -1,86 +1,114 @@
-# PC Panel (basic test build)
+# Tether
 
 ```
-Phone/browser ──wss──▶ pc.bunnxr.com (Worker, behind Cloudflare Access) ──▶ Hub Durable Object ◀──wss── pc-agent.ps1 on each PC
+Phone/browser ──wss──▶ tether.bunnxr.com (Worker, behind Cloudflare Access) ──▶ Hub Durable Object (one per email) ◀──wss── agent on each PC
+                                                                                                 (tether.bunnxr.com/ws/agent, Access bypass)
 ```
 
 The page shows a clock, CPU/RAM/uptime, launch buttons, a process list with End, and Windows notifications (vibrate + beep on Android).
-The PC only makes an outbound connection, so no ports, Tailscale or tunnels are needed. PCs are picked by name in the dropdown.
+The PC only makes an outbound connection, so no ports, Tailscale or tunnels are needed.
+
+**Who sees what:** every PC belongs to one email, chosen when its agent first runs. Someone logged in through Access with that email sees and controls only that email's PCs: one person can have many PCs, and nobody sees anyone else's. Each email gets its own Hub, so PCs, notifications and commands never cross between people.
 
 ---
 
 ## 1. Cloudflare dashboard
 
-**A. Service token for the agent**
-Zero Trust → Access → Service Auth → **Create Service Token** → name `pc-panel-agent`, duration Non-expiring (or 1 year).
-Copy the **Client ID** and **Client Secret** now. The secret is shown only once.
-
-**B. Access application**
+**A. Access application (the panel)**
 Zero Trust → Access → Applications → **Add an application** → **Self-hosted**
-- Name: `pc-panel`. Domain: `pc.bunnxr.com`, path left empty (covers everything)
-- Policy 1: name `me`, action **Allow**, include **Emails** → your email
-- Policy 2: name `agent`, action **Service Auth**, include **Service Token** → `pc-panel-agent`
+- Name: `tether`. Domain: `tether.bunnxr.com`, path left empty (covers everything)
+- Policy: name `people`, action **Allow**, include **Emails** → every email that should be able to log in
 - Save, then open the app's **Overview** and copy the **Application Audience (AUD) Tag**
 
+**B. Bypass for the agent connection (a second application)**
+Zero Trust → Access → Applications → **Add an application** → **Self-hosted**
+- Name: `tether-agent`. Domain: `tether.bunnxr.com`, path `ws/agent`
+- Policy: name `bypass`, action **Bypass**, include **Everyone**
+
+The more specific path wins, so only `/ws/agent` skips the login. The Worker checks agents itself (step 2).
+
 **C. Team domain**
-Zero Trust → Settings → Custom Pages (or the top of Settings) shows your team domain, e.g. `bunnxr.cloudflareaccess.com`.
+Zero Trust → Settings shows your team domain, e.g. `bunnxr.cloudflareaccess.com`.
 
 **D. Custom domain (after the first deploy)**
-Workers & Pages → pc-panel → Settings → Domains & Routes → **Add** → **Custom domain** → the hostname you want (e.g. `pc.bunnxr.com`). Cloudflare creates the DNS record. Use the same hostname in the Access application above.
+Workers & Pages → pc-panel → Settings → Domains & Routes → **Add** → **Custom domain** → `tether.bunnxr.com`. Wait until it shows **Active** (the SSL certificate takes a few minutes).
 
-## 2. Deploy the Worker
+## 2. Variables (dashboard)
+
+Workers & Pages → pc-panel → Settings → **Variables and Secrets**:
+
+| Name | Type | Value |
+|---|---|---|
+| `ACCESS_TEAM_DOMAIN` | Text | `bunnxr.cloudflareaccess.com` |
+| `ACCESS_AUD` | Text | the AUD tag from step 1A |
+| `BUNNXR_TOKEN` | Text or Secret | `ibunnxr@gmail.com` |
+| `FRIEND_TOKEN` … | Text or Secret | one per person: the email they log in with |
+
+Any variable whose name ends in `_TOKEN` and whose value is an email lets agents register under that email. Delete a variable to cut off that person's agents. Add the same email to the Access policy in step 1A so they can log in.
+
+`wrangler.toml` has `keep_vars = true`, so deploys never touch these.
+
+## 3. Deploy the Worker
 
 ```bash
-cd worker
-# ACCESS_TEAM_DOMAIN and ACCESS_AUD are set in the dashboard (Settings → Variables and Secrets, type Text);
-# wrangler.toml has keep_vars = true so deploys leave them alone. The domain is added in step 1D.
 npm install
 npx wrangler login
 npx wrangler deploy
-npx wrangler secret put AGENT_TOKEN
-# paste the $AgentToken value from the top of agent/pc-agent.ps1
 ```
 
-(Or in the dashboard: Workers & Pages → pc-panel → Settings → Variables and Secrets → Add → type **Secret**, name `AGENT_TOKEN`.)
+`workers.dev` and preview URLs are off. Apart from `/ws/agent`, the Worker refuses every request without a valid Access login (it fails closed).
 
-The Worker refuses every request that doesn't carry a valid Access JWT (it fails closed), and `workers.dev` and preview URLs are off, so there's no unprotected address.
+## 4. Run the agent on a PC (no installs, no admin)
 
-## 3. Run the agent on the PC (no installs)
-
-Open `agent/pc-agent.ps1`, fill in `$AccessClientId` and `$AccessClientSecret` at the top (and `$Server` if your hostname differs), then:
+In PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\pc-agent.ps1
+irm <raw link> | iex
 ```
 
-Leave that window open while testing; Ctrl+C stops it. Works in Windows PowerShell 5.1 (built in) and PowerShell 7.
+The first time, it asks for the email of the person who will use this PC and saves it in `%LOCALAPPDATA%\Tether\config.json`. After that it starts without asking. To change the email:
 
-Open your domain on the phone and log in through Access. The PC should appear in the dropdown. Sound (and on iPhone, keep-screen-on) starts after your first tap anywhere on the page, because browsers block them until then.
+```powershell
+& ([scriptblock]::Create((irm <raw link>))) -Reset
+```
+
+`<raw link>` is the raw GitHub URL of `agent/agent.ps1`, https://raw.githubusercontent.com/bunnxr/tether/main/agent/agent.ps1, (or your shortener link that forwards to it). The script holds no secrets, so it can be public. It connects to `$Server` at the top (`wss://tether.bunnxr.com/ws/agent`). Leave the window open; Ctrl+C stops it. Works in Windows PowerShell 5.1 (built in) and PowerShell 7.
+
+A local copy also works: `powershell -ExecutionPolicy Bypass -File .\agent\agent.ps1`.
+
+Open the domain on your phone and log in through Access. Your PCs appear in the dropdown. Sound (and on iPhone, keep-screen-on) starts after your first tap anywhere on the page, because browsers block them until then.
+
+## Removing a PC
+
+**Remove** next to the PC dropdown (tap twice) disconnects that PC and blocks its name for your email, so it can't reconnect. Blocked PCs are listed under Settings → **Removed PCs** with an **Allow** button. A real PC you allow again reconnects by itself within 30 seconds.
+
+Agents prove their owner only by email. Someone who knows your email could connect a junk "PC" to your list, but they can't log in to your panel, see your PCs or control them. Remove it if that happens.
 
 ## Adding buttons
 
-Edit `$Actions` at the top of the script and restart it. Use either:
+Edit `$Actions` near the top of `agent/agent.ps1` and push it; each PC picks it up the next time it runs the command. Use either:
 - `open = "..."`: an app (`chrome.exe`), a folder, a file, a URL or an `ms-settings:` URI
 - `run = "program.exe"; args = "arguments"`: an exact command line
 
-The page only sends the action **id**. Nothing the browser sends is run as a command.
+Icons are written as Unicode code points (`icon = (Icon 0x1F4C1)`), so the file stays plain text and needs no special encoding.
 
-If you edit the script, keep it saved as **UTF-8 with BOM** (VS Code: "Save with Encoding"), or Windows PowerShell 5.1 garbles the emoji icons.
+The page only sends the action **id**. Nothing the browser sends is run as a command.
 
 ## Notes and limits
 
 - **Vibration** works on Android Chrome only. iOS has no vibration API for web pages, so on iPhone you get the beep and screen flash.
-- Tap **Start panel** after every page load (browsers need a tap before allowing sound/vibration). Keep the phone on a charger: the page holds a screen wake lock.
-- **Notifications** are read from `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. Only apps that show Windows toasts are captured. If an app uses its own popup, it won't appear. Do Not Disturb may suppress them too.
+- Keep the phone on a charger: the page holds a screen wake lock.
+- **Time format** (12/24 hour) is in Settings and saved on each device.
+- **Notifications** are read from `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`. Only apps that show Windows toasts are captured. Do Not Disturb may suppress them too.
 - Stats are only sent while a panel is open; with no panel open the agent just idles and forwards notifications.
 - Ending protected processes (svchost, explorer, lsass…) is blocked in the agent. Processes running as admin can't be ended unless the script runs elevated.
-- Notifications are read with Windows' built-in `winsqlite3.dll`; if that fails the log says so and everything else keeps working.
-- Logs: `agent/pc-agent.log` and `npx wrangler tail`.
+- Logs: `%LOCALAPPDATA%\Tether\agent.log` and `npx wrangler tail`.
 
 ## Troubleshooting the agent connection
 
 | Log says | Fix |
 |---|---|
-| `status code '302'` / `'403'` | Service token headers rejected: check client ID/secret and that the `Service Auth` policy is on the app |
-| `status code '401'` | `$AgentToken` doesn't match the `AGENT_TOKEN` secret |
-| `status code '500'` | `ACCESS_AUD` / `ACCESS_TEAM_DOMAIN` not set, or `AGENT_TOKEN` secret missing |
+| `status code '302'` | The `tether-agent` bypass application (step 1B) is missing or its path isn't `ws/agent` |
+| `status code '401'` | The email isn't the value of any `*_TOKEN` variable. Add it, or run with `-Reset` to fix a typo |
+| `status code '403'` | You removed this PC in the panel. Allow it under Settings → Removed PCs |
+| SSL / handshake error | The custom domain's certificate isn't active yet (step 1D) |
