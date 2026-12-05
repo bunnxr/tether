@@ -9,15 +9,18 @@
   ends processes, controls media and volume, sets the clipboard and runs power actions (lock / sleep / restart / shut down).
 
   Run from the web:     irm <link to the raw file> | iex
-  With options:         & ([scriptblock]::Create((irm <link to the raw file>))) -Power off
-  Run a local copy:     powershell -ExecutionPolicy Bypass -File .\agent.ps1 [-Reset] [-Power on|off]
-    -Reset              ask for the owner email again
-    -Power on|off       allow lock / sleep / restart / shut down from the panel (on by default; remembered)
+  Run a local copy:     powershell -ExecutionPolicy Bypass -File .\agent.ps1
   Stop: Ctrl+C
 
-  On first run it asks for the email of the person who will use this PC. Only that email,
-  logged in through Cloudflare Access, sees and controls this PC. Settings are saved in
+  Settings: the first run asks for the owner email and shows the settings menu. Every later run
+  shows the saved settings for 5 seconds: press S to change them (email, power controls, clipboard
+  sync) or Enter to start now; with no key it starts by itself. Saved in
   %LOCALAPPDATA%\Tether\config.json, next to the log.
+  Only the owner email, logged in through Cloudflare Access, sees and controls this PC.
+
+  Optional parameters for scripts and shortcuts (the menu covers the same things):
+    -Reset              ask for the owner email again
+    -Power on|off       allow lock / sleep / restart / shut down from the panel (on by default)
 
   "Now playing" needs Windows PowerShell 5.1 (the blue one). In PowerShell 7 the media buttons still
   work through media keys, but the title and artist can't be read.
@@ -33,7 +36,6 @@ $PcName        = $env:COMPUTERNAME
 $StatsInterval = 3      # seconds, only while a panel is open
 $MediaInterval = 2      # seconds, only while a panel is open
 $Notifications = $true
-$ClipboardSync = $true  # send the PC clipboard text to the panel while it's open, and accept text from it
 $ShutdownDelay = 30     # seconds before a restart / shut down, so it can still be cancelled
 
 # open = app / folder / file / URL / ms-settings: URI (Start-Process)
@@ -65,37 +67,92 @@ function Log([string]$msg) {
 }
 function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
-# ---------------- config: owner email + power permission ----------------
-# powerOff is only stored when someone runs -Power off; older versions wrote "power", which is ignored.
-$Config = [pscustomobject]@{ email = ""; powerOff = $false }
+# ---------------- agent settings: owner email, power controls, clipboard sync ----------------
+# Saved in config.json. Only "off" choices are stored (powerOff / clipOff), so new features default on;
+# older versions wrote "power", which is ignored.
+$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false }
 if (Test-Path $ConfigFile) {
     try {
         $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
         if ($c.email) { $Config.email = [string]$c.email }
         if ($c.powerOff) { $Config.powerOff = $true }
+        if ($c.clipOff) { $Config.clipOff = $true }
     } catch {}
 }
-if ($Reset) { $Config.email = "" }
 $EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
-if ($Config.email -notmatch $EmailRe) {
-    Write-Host ""
-    Write-Host "Who will use this PC from the panel?"
-    Write-Host "Enter the email they log in with. Only that account will see and control this PC."
+function Save-Config { $Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8 }
+function OnOff([bool]$b) { if ($b) { "on" } else { "off" } }
+
+function Read-Email {
+    Write-Host "  Enter the email of the person who will use this PC from the panel."
+    Write-Host "  Only that account (logged in through Cloudflare Access) will see and control it."
     do {
-        $e = (Read-Host "Email").Trim()
-        if ($e -notmatch $EmailRe) { Write-Host "That doesn't look like an email, try again." }
+        $e = (Read-Host "  Email").Trim()
+        if ($e -notmatch $EmailRe) { Write-Host "  That doesn't look like an email, try again." -ForegroundColor Yellow }
     } until ($e -match $EmailRe)
-    $Config.email = $e
-    Write-Host "Saved. To change it later, run the script with -Reset."
-    Write-Host ""
+    return $e
 }
+
+function Show-Settings {
+    while ($true) {
+        Write-Host ""
+        Write-Host "  Tether agent settings" -ForegroundColor Cyan
+        Write-Host ("  1) Email            " + $Config.email)
+        Write-Host ("  2) Power controls   " + (OnOff (-not $Config.powerOff)).PadRight(5) + "lock / sleep / restart / shut down from the panel")
+        Write-Host ("  3) Clipboard sync   " + (OnOff (-not $Config.clipOff)).PadRight(5) + "share this PC's clipboard text with the panel")
+        Write-Host  "  4) Start the agent"
+        $choice = (Read-Host "  Choose 1-4 (Enter = start)").Trim()
+        switch ($choice) {
+            "1" { Write-Host ""; $Config.email = Read-Email; Save-Config }
+            "2" { $Config.powerOff = -not $Config.powerOff; Save-Config }
+            "3" { $Config.clipOff = -not $Config.clipOff; Save-Config }
+            { $_ -in @("", "4") } { Write-Host ""; return }
+            default { Write-Host "  Type a number from 1 to 4." -ForegroundColor Yellow }
+        }
+    }
+}
+
+# Counts down; S opens the settings, Enter starts now. Without a console to read keys from
+# (ISE, redirected input) it just starts.
+function Wait-SettingsKey([int]$seconds) {
+    try {
+        while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
+        for ($t = $seconds * 10; $t -gt 0; $t--) {
+            if ($t % 10 -eq 0) { Write-Host ("`r  Starting in {0} s. Press S for settings, Enter to start now. " -f ($t / 10)) -NoNewline }
+            if ([Console]::KeyAvailable) {
+                $k = [Console]::ReadKey($true)
+                if ($k.Key -eq "S") { Write-Host ""; return $true }
+                if ($k.Key -eq "Enter") { break }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        Write-Host ""
+    } catch {}
+    return $false
+}
+
+# -Reset / -Power still work for scripts and shortcuts
+if ($Reset) { $Config.email = "" }
 if ($Power) {
     if ($Power -notin @("on", "off")) { Write-Host "-Power must be on or off" -ForegroundColor Red; return }
     $Config.powerOff = ($Power -eq "off")
 }
-$Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8
+
+Write-Host ""
+if ($Config.email -notmatch $EmailRe) {
+    Write-Host "  Welcome to Tether." -ForegroundColor Cyan
+    Write-Host ""
+    $Config.email = Read-Email
+    Save-Config
+    Show-Settings
+} else {
+    Write-Host ("  Tether agent for {0}   power {1}   clipboard {2}" -f $Config.email, (OnOff (-not $Config.powerOff)), (OnOff (-not $Config.clipOff))) -ForegroundColor Cyan
+    if (Wait-SettingsKey 5) { Show-Settings }
+}
+Save-Config
 $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
+$ClipboardSync = -not $Config.clipOff
 
 # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -779,7 +836,7 @@ function Start-Session($ws) {
 # ---------------- main loop ----------------
 $backoff = 1
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
-Log ("Power controls " + $(if ($AllowPower) { "on (turn off with -Power off)" } else { "off (turn on with -Power on)" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
+Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
 while ($true) {
     $script:Watching = $false
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
