@@ -15,8 +15,8 @@ $Server             = "wss://pc.bunnxr.com/ws/agent"
 $PcName             = $env:COMPUTERNAME
 # Put this exact value in the Worker as the AGENT_TOKEN secret.
 $AgentToken         = "muuUUC4sX15VQkodPfKdHUYk73HHM5tYJyan2zHCHsI"
-$AccessClientId     = "PASTE_CLIENT_ID.access"
-$AccessClientSecret = "PASTE_CLIENT_SECRET"
+$AccessClientId     = "cc4f3d27d47bbb30707e3f9eac772ca0.access"
+$AccessClientSecret = "cfast_CbeKBwX2A8vY9oqiwNRqr1iek7kvdqcnQAUeQFgXe188fa56"
 $StatsInterval      = 3      # seconds, only while a panel is open
 $Notifications      = $true
 
