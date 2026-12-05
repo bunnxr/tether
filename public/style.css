@@ -466,16 +466,15 @@ body{overflow:hidden}
   .cliptext{flex:1;max-height:none}
 }
 
-/* sideways phones: Now playing sits above the clock (swipe down from the clock), the rest below */
+/* sideways phones: Now playing + Latest alerts share the screen above the clock (swipe down from the clock), the rest below */
 @media (orientation:landscape) and (max-height:500px){
   #p-home{display:flex;flex-direction:column}
   #p-home .clockslot,#p-home .sect{flex:none}
-  #mediaWrap{order:0}
+  #duo{order:0}
   #p-home .clockslot{order:1}
   #launchWrap{order:2}
   #powerWrap{order:3}
-  #alertsWrap{order:4}
-  #clipWrap{order:5}
+  #clipWrap{order:4}
 }
 
 /* ---------- phones held sideways: scale with the screen ----------
@@ -565,4 +564,28 @@ body{overflow:hidden}
   .btn{font-size:clamp(15px,4.2vw,18px)} .seg button{font-size:clamp(13.5px,3.8vw,16px)}
   .prow{font-size:clamp(14px,4vw,17px)}
   .cliptext{font-size:clamp(13.5px,3.9vw,16px)}
+}
+
+/* ---------- Now playing | Latest alerts, side by side with a draggable divider ----------
+   Only on sideways phones; elsewhere the wrapper is invisible and the two sections stack as before.
+   --split (set by app.js, 30-70 %, saved per device) is the width given to the player. */
+.duo{display:contents}
+.splitter{display:none}
+@media (orientation:landscape) and (max-height:500px){
+  #p-home #duo{display:grid;grid-template-columns:minmax(0,var(--split,50%)) clamp(16px,2.4vw,22px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100%;min-height:0;align-items:stretch}
+  #p-home #duo.solo{grid-template-columns:minmax(0,1fr)}
+  #p-home #duo>.sect{min-height:0;height:100%;padding:0;display:flex;flex-direction:column;justify-content:flex-start;container-type:inline-size}
+  #duo .splitter{display:flex;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+  #duo.solo .splitter{display:none}
+  .splitter i{width:4px;height:clamp(40px,16vh,72px);border-radius:2px;background:var(--border2);transition:background .2s,height .25s var(--ease),width .2s}
+  .splitter.drag i,.splitter:focus-visible i{width:5px;height:clamp(60px,26vh,120px);background:var(--acc-text)}
+  #alertsWrap .list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  #mediaWrap>.card{flex:1;min-height:0}
+}
+/* a squeezed player drops the icon tile and the volume number */
+@container (max-width:330px){
+  #mediaWrap .art{display:none}
+  #mediaWrap .vv{display:none}
+  #mediaWrap .mctl{gap:clamp(12px,4vw,22px)}
+  #mediaWrap .media{padding-left:14px;padding-right:14px}
 }

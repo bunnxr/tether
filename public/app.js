@@ -5,7 +5,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
-  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark" };
+  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", split: 50 };
   let cfg = { ...defaults };
   try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
   const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch {} };
@@ -374,7 +374,7 @@
   function renderMedia() {
     const p = cur(), c = caps();
     const show = !!(p && p.online && (c.media || c.audio));
-    if ($("mediaWrap").hidden === show) { $("mediaWrap").hidden = !show; restoreHome(); }   // stay on the same screen
+    if ($("mediaWrap").hidden === show) { $("mediaWrap").hidden = !show; $("duo").classList.toggle("solo", !show); restoreHome(); }   // stay on the same screen
     if (!show) return;
     const st = media.get(current) || {};
     const np = st.np;
@@ -636,7 +636,36 @@
   // appearing or disappearing above the clock, or a rotation, never moves you off it.
   const homePage = $("p-home");
   // in screen order (sideways reorders them with CSS, so sort by position, not by the page source)
-  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")].filter((s) => !s.hidden).sort((x, y) => x.offsetTop - y.offsetTop);
+  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")]
+    .filter((s) => !s.hidden && s.getClientRects().length && !(s.parentElement && s.parentElement.closest(".sect") && s.parentElement.closest(".sect").getClientRects().length))
+    .sort((x, y) => x.offsetTop - y.offsetTop);
+
+  // ---------- Now playing | Latest alerts divider (sideways phones) ----------
+  // Drag to give the player 30-70 % of the width; saved on this device. Double-tap: back to 50 / 50.
+  const duo = $("duo"), splitter = $("splitter");
+  const setSplit = (pct, keep) => {
+    cfg.split = Math.round(Math.min(70, Math.max(30, pct)));
+    duo.style.setProperty("--split", cfg.split + "%");
+    if (keep) save();
+  };
+  setSplit(cfg.split || 50);
+  let dragging = false;
+  splitter.addEventListener("pointerdown", (e) => { dragging = true; splitter.setPointerCapture(e.pointerId); splitter.classList.add("drag"); e.preventDefault(); });
+  splitter.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const r = duo.getBoundingClientRect();
+    setSplit((e.clientX - r.left) / r.width * 100);
+  });
+  const endDrag = () => { if (!dragging) return; dragging = false; splitter.classList.remove("drag"); save(); };
+  splitter.addEventListener("pointerup", endDrag);
+  splitter.addEventListener("pointercancel", endDrag);
+  splitter.addEventListener("dblclick", () => setSplit(50, true));
+  let lastTap = 0;
+  splitter.addEventListener("touchend", () => { const t = Date.now(); if (t - lastTap < 320) setSplit(50, true); lastTap = t; });
+  splitter.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { setSplit(cfg.split - 5, true); e.preventDefault(); }
+    if (e.key === "ArrowRight") { setSplit(cfg.split + 5, true); e.preventDefault(); }
+  });
   let homeSec = null, trackPause = 0;   // null = the clock (the default screen)
   homePage.addEventListener("scroll", () => {
     if (Date.now() < trackPause) return;   // the browser re-snapping during a rotation
