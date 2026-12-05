@@ -6,13 +6,13 @@
     - now playing, volume, mute and mic mute
     - the PC's clipboard text when it changes
   It always forwards Windows toast notifications, and on request it runs the launch actions below,
-  ends processes, controls media and volume, sets the clipboard and (only if enabled) power actions.
+  ends processes, controls media and volume, sets the clipboard and runs power actions (lock / sleep / restart / shut down).
 
   Run from the web:     irm <link to the raw file> | iex
-  With options:         & ([scriptblock]::Create((irm <link to the raw file>))) -Power on
+  With options:         & ([scriptblock]::Create((irm <link to the raw file>))) -Power off
   Run a local copy:     powershell -ExecutionPolicy Bypass -File .\agent.ps1 [-Reset] [-Power on|off]
     -Reset              ask for the owner email again
-    -Power on|off       allow lock / sleep / restart / shut down from the panel (off by default; remembered)
+    -Power on|off       allow lock / sleep / restart / shut down from the panel (on by default; remembered)
   Stop: Ctrl+C
 
   On first run it asks for the email of the person who will use this PC. Only that email,
@@ -64,12 +64,13 @@ function Log([string]$msg) {
 function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
 # ---------------- config: owner email + power permission ----------------
-$Config = [pscustomobject]@{ email = ""; power = $false }
+# powerOff is only stored when someone runs -Power off; older versions wrote "power", which is ignored.
+$Config = [pscustomobject]@{ email = ""; powerOff = $false }
 if (Test-Path $ConfigFile) {
     try {
         $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
         if ($c.email) { $Config.email = [string]$c.email }
-        if ($null -ne $c.power) { $Config.power = [bool]$c.power }
+        if ($c.powerOff) { $Config.powerOff = $true }
     } catch {}
 }
 if ($Reset) { $Config.email = "" }
@@ -86,10 +87,10 @@ if ($Config.email -notmatch $EmailRe) {
     Write-Host "Saved. To change it later, run the script with -Reset."
     Write-Host ""
 }
-if ($Power) { $Config.power = ($Power -eq "on") }
+if ($Power) { $Config.powerOff = ($Power -eq "off") }
 $Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8
 $Email = $Config.email.ToLower()
-$AllowPower = [bool]$Config.power
+$AllowPower = -not $Config.powerOff
 
 # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -101,11 +102,11 @@ $Protected = @("idle", "system", "registry", "memory compression", "smss", "csrs
 # ---------------- native helpers: Core Audio volume, media keys, clipboard sequence ----------------
 $NativeReady = $false
 try {
-    if (-not ("Tether.Native" -as [type])) {
+    if (-not ("TetherV2.Native" -as [type])) {
         Add-Type -Language CSharp -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
-namespace Tether {
+namespace TetherV2 {
     [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioEndpointVolume {
         int _RegisterControlChangeNotify(); int _UnregisterControlChangeNotify(); int _GetChannelCount(); int _SetMasterVolumeLevel();
@@ -142,6 +143,56 @@ namespace Tether {
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         // VK_MEDIA_NEXT_TRACK 0xB0, VK_MEDIA_PREV_TRACK 0xB1, VK_MEDIA_PLAY_PAUSE 0xB3
         public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
+
+        // ---- bringing launched apps to the front ----
+        // Windows blocks background processes (like this console) from moving other windows to the
+        // front. A synthetic keypress makes this process the source of the last input, which lets it
+        // pass focus on; AllowSetForegroundWindow(ASFW_ANY) lets the new app take focus itself.
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+        // visible, titled, unowned, non-tool, non-cloaked top-level windows: the ones on the taskbar
+        public static IntPtr[] TopWindows() {
+            var list = new System.Collections.Generic.List<IntPtr>();
+            EnumWindows((h, l) => {
+                if (IsWindowVisible(h) && GetWindowTextLength(h) > 0 && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLong(h, -20) & 0x80) == 0) {
+                    int cloaked = 0;
+                    try { DwmGetWindowAttribute(h, 14, out cloaked, 4); } catch { }
+                    if (cloaked == 0) list.Add(h);
+                }
+                return true;
+            }, IntPtr.Zero);
+            return list.ToArray();
+        }
+        public static void UnlockForeground() {
+            keybd_event(0x87, 0, 0, UIntPtr.Zero); keybd_event(0x87, 0, 2, UIntPtr.Zero);   // F24 tap: no keyboard has it
+            AllowSetForegroundWindow(-1);
+        }
+        public static bool Focus(IntPtr h) {
+            IntPtr fg = GetForegroundWindow();
+            uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+            try {
+                ShowWindow(h, IsIconic(h) ? 9 : 5);   // SW_RESTORE if minimised, else SW_SHOW
+                BringWindowToTop(h);
+                SetForegroundWindow(h);
+            } finally { if (attached) AttachThreadInput(me, fgThread, false); }
+            return GetForegroundWindow() == h;
+        }
     }
 }
 "@
@@ -457,8 +508,8 @@ function Get-MediaState {
     }
     $vol = $null; $mute = $null; $mic = $null
     if ($NativeReady) {
-        try { $vol = [Tether.Native]::GetVolume(); $mute = [Tether.Native]::GetMute(0) } catch {}
-        try { $mic = [Tether.Native]::GetMute(1) } catch {}
+        try { $vol = [TetherV2.Native]::GetVolume(); $mute = [TetherV2.Native]::GetMute(0) } catch {}
+        try { $mic = [TetherV2.Native]::GetMute(1) } catch {}
     }
     [pscustomobject]@{ type = "media"; np = $np; vol = $vol; mute = $mute; mic = $mic }
 }
@@ -476,7 +527,7 @@ function Invoke-Media([string]$action) {
     # fall back to the keyboard media keys (works in any PowerShell and with most players)
     if ($NativeReady) {
         $vk = switch ($action) { "toggle" { 0xB3 } "next" { 0xB0 } "prev" { 0xB1 } default { 0 } }
-        if ($vk) { [Tether.Native]::MediaKey([byte]$vk); return @($true, "") }
+        if ($vk) { [TetherV2.Native]::MediaKey([byte]$vk); return @($true, "") }
     }
     return @($false, "Media controls aren't available on this PC")
 }
@@ -485,9 +536,9 @@ function Invoke-Audio([string]$what, $value) {
     if (-not $NativeReady) { return @($false, "Volume control isn't available on this PC") }
     try {
         switch ($what) {
-            "volume"  { [Tether.Native]::SetVolume([int]$value); if ([int]$value -gt 0 -and [Tether.Native]::GetMute(0)) { [Tether.Native]::SetMute(0, $false) } }
-            "mute"    { [Tether.Native]::SetMute(0, [bool]$value) }
-            "micmute" { [Tether.Native]::SetMute(1, [bool]$value) }
+            "volume"  { [TetherV2.Native]::SetVolume([int]$value); if ([int]$value -gt 0 -and [TetherV2.Native]::GetMute(0)) { [TetherV2.Native]::SetMute(0, $false) } }
+            "mute"    { [TetherV2.Native]::SetMute(0, [bool]$value) }
+            "micmute" { [TetherV2.Native]::SetMute(1, [bool]$value) }
         }
         return @($true, "")
     } catch { return @($false, "Audio: $($_.Exception.Message)") }
@@ -504,13 +555,13 @@ function Get-ClipText {
 }
 $script:ClipText = ""; $script:ClipAt = 0; $script:ClipSeq = 0; $script:ClipDirty = $false
 if ($ClipboardSync -and $NativeReady) {
-    $script:ClipSeq = [Tether.Native]::GetClipboardSequenceNumber()
+    $script:ClipSeq = [TetherV2.Native]::GetClipboardSequenceNumber()
     $script:ClipText = Get-ClipText
     $script:ClipAt = NowMs
 }
 function Update-Clip {
     if (-not ($ClipboardSync -and $NativeReady)) { return }
-    $seq = [Tether.Native]::GetClipboardSequenceNumber()
+    $seq = [TetherV2.Native]::GetClipboardSequenceNumber()
     if ($seq -eq $script:ClipSeq) { return }
     $script:ClipSeq = $seq
     $t = Get-ClipText
@@ -525,7 +576,7 @@ function Set-ClipText([string]$text) {
     } catch { return @($false, "Clipboard: $($_.Exception.Message)") }
 }
 
-# ---------------- power (only when enabled with -Power on) ----------------
+# ---------------- power (on unless turned off with -Power off) ----------------
 $script:PowerPending = $null   # @{ kind; at } while a restart / shut down is counting down
 function Invoke-Power([string]$action) {
     if ($action -eq "cancel") {
@@ -534,7 +585,7 @@ function Invoke-Power([string]$action) {
         $script:PowerPending = $null; $script:PowerDirty = $true
         return @($true, $(if ($had) { "Shut down cancelled" } else { "Nothing to cancel" }), $null)
     }
-    if (-not $AllowPower) { return @($false, "Power controls are off on this PC (run the agent with -Power on)", $null) }
+    if (-not $AllowPower) { return @($false, "Power controls are turned off on this PC (run the agent with -Power on)", $null) }
     switch ($action) {
         "lock"  { return @($true, "Locked", { rundll32.exe user32.dll,LockWorkStation }) }
         "sleep" { return @($true, "Going to sleep", { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false) }) }
@@ -552,15 +603,38 @@ function Invoke-Power([string]$action) {
 }
 
 # ---------------- commands ----------------
+# Waits up to ~5 s for the launched app's window (a new taskbar window, or the started process's own
+# window) and brings it to the front. Apps that reuse a window they already had activate themselves,
+# which UnlockForeground allows.
+function Show-Launched($before, $proc) {
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+        $h = [IntPtr]::Zero
+        try { if ($proc -and -not $proc.HasExited) { $proc.Refresh(); $h = $proc.MainWindowHandle } } catch {}
+        if ($h -eq [IntPtr]::Zero) {
+            $h = [TetherV2.Native]::TopWindows() | Where-Object { $before -notcontains $_ } | Select-Object -First 1
+        }
+        if ($h -and $h -ne [IntPtr]::Zero) {
+            Start-Sleep -Milliseconds 120   # let the window finish appearing
+            [void][TetherV2.Native]::Focus($h)
+            return
+        }
+    }
+}
+
 function Invoke-Launch([string]$id) {
     $a = $Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
     if (-not $a) { return @($false, "Unknown action '$id'") }
     try {
-        if ($a.open) { Start-Process -FilePath $a.open }
+        $before = @(); $proc = $null
+        if ($NativeReady) { $before = [TetherV2.Native]::TopWindows(); [TetherV2.Native]::UnlockForeground() }
+        if ($a.open) { $proc = Start-Process -FilePath $a.open -PassThru }
         elseif ($a.run) {
-            if ($a.args) { Start-Process -FilePath $a.run -ArgumentList $a.args } else { Start-Process -FilePath $a.run }
+            if ($a.args) { $proc = Start-Process -FilePath $a.run -ArgumentList $a.args -PassThru } else { $proc = Start-Process -FilePath $a.run -PassThru }
         }
         else { return @($false, "Action '$id' has no open or run") }
+        if ($NativeReady) { Show-Launched $before $proc }
         return @($true, "Launched $($a.label)")
     } catch {
         return @($false, "$($a.label): $($_.Exception.Message)")
@@ -700,7 +774,7 @@ function Start-Session($ws) {
 # ---------------- main loop ----------------
 $backoff = 1
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
-Log ("Power controls " + $(if ($AllowPower) { "ON" } else { "off (enable with -Power on)" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
+Log ("Power controls " + $(if ($AllowPower) { "on (turn off with -Power off)" } else { "off (turn on with -Power on)" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
 while ($true) {
     $script:Watching = $false
     $ws = New-Object System.Net.WebSockets.ClientWebSocket

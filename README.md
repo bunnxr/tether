@@ -72,8 +72,8 @@ Options need the longer form:
 
 ```powershell
 & ([scriptblock]::Create((irm <raw link>))) -Reset        # ask for the email again
-& ([scriptblock]::Create((irm <raw link>))) -Power on     # allow lock / sleep / restart / shut down (remembered)
-& ([scriptblock]::Create((irm <raw link>))) -Power off
+& ([scriptblock]::Create((irm <raw link>))) -Power off    # hide lock / sleep / restart / shut down on this PC (remembered)
+& ([scriptblock]::Create((irm <raw link>))) -Power on     # allow them again
 ```
 
 `<raw link>` is the raw GitHub URL of `agent/agent.ps1`, https://raw.githubusercontent.com/bunnxr/tether/main/agent/agent.ps1, (or your shortener link that forwards to it). The script holds no secrets, so it can be public. It connects to `$Server` at the top (`wss://tether.bunnxr.com/ws/agent`). Leave the window open; Ctrl+C stops it. Use **Windows PowerShell 5.1** (the built-in blue one), where everything works. In PowerShell 7 the title and artist of what's playing can't be read; the media buttons still work through media keys.
@@ -93,7 +93,7 @@ Agents prove their owner only by email. Someone who knows your email could conne
 - **Stats:** CPU, RAM and GPU load with live charts, GPU temperature and memory (NVIDIA cards, through `nvidia-smi`, which comes with the driver), network down/up speed, free space on every local disk, uptime, the Windows version and the PC's local IP address (tap it to copy).
 - **Now playing:** title, artist and app from the Windows media session, with previous / play-pause / next, the master volume slider, mute and microphone mute.
 - **Launch:** the buttons from `$Actions`.
-- **Power:** lock, sleep, restart, shut down and cancel. Off until the PC owner runs the agent with `-Power on`. Every action needs two taps; restart and shut down wait 30 seconds (`$ShutdownDelay`) so they can be cancelled from the panel or with `shutdown /a`.
+- **Power:** lock, sleep, restart, shut down and cancel. On by default and needs no admin rights; the PC owner can turn it off with `-Power off`. Every action needs two taps; restart and shut down wait 30 seconds (`$ShutdownDelay`) so they can be cancelled from the panel or with `shutdown /a`.
 - **Clipboard:** the PC's clipboard text appears in the panel when it changes. **Sync clipboards** reads the phone's clipboard and compares both with what was last synced: if only the phone changed, its text goes to the PC; if only the PC changed, its text is copied to the phone; if both changed, it asks which to keep. **PC → phone** and **Phone → PC** copy one way. Browsers only let a page touch the phone's clipboard when you tap a button (and ask permission the first time), so the phone side can't sync on its own. Text only, up to 100,000 characters. Turn it off with `$ClipboardSync = $false` in the script.
 - **Theme:** Light, Dark or OLED (pure black) in Settings, saved on each device.
 
