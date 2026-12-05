@@ -1,0 +1,656 @@
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const vis = (node, on) => node.toggleAttribute("hidden", !on);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
+  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark" };
+  let cfg = { ...defaults };
+  try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
+  const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch {} };
+  // what was last synced per PC, so Sync knows which side changed since
+  let clipSync = {};
+  try { clipSync = JSON.parse(localStorage.getItem("tether-clip") || "{}"); } catch {}
+  const saveClipSync = () => { try { localStorage.setItem("tether-clip", JSON.stringify(clipSync)); } catch {} };
+
+  // ---------- state ----------
+  const pcs = new Map();     // pc -> { online, info, stats }
+  const HIST = 60;           // chart points kept per PC (one every ~3 s while the panel is open)
+  const hist = new Map();    // pc -> { cpu, ram, gpu, down, up }
+  const media = new Map();   // pc -> { np, vol, mute, mic, at }
+  const clips = new Map();   // pc -> { text, at }
+  const power = new Map();   // pc -> pending { kind, at } | null
+  let notifs = [];
+  let unread = 0;
+  let current = cfg.pc;
+  let page = "home";
+  let sortBy = "cpu";
+  let blocked = new Set();   // PC names the owner removed; ignored until allowed again
+
+  // ---------- theme ----------
+  function applyTheme() {
+    document.documentElement.dataset.theme = cfg.theme;
+    $("themeColor").content = { dark: "#050609", oled: "#000000", light: "#f4f5f9" }[cfg.theme] || "#050609";
+    requestAnimationFrame(drawCharts);
+  }
+
+  // ---------- clock: every digit rolls when it changes ----------
+  function setSlot(id, ch, animate) {
+    const s = $(id);
+    s.hidden = ch === "";
+    const cur = [...s.children].filter((c) => !c.classList.contains("out")).pop();
+    if (cur && cur.textContent === ch) return;
+    s.querySelectorAll(".out").forEach((o) => o.remove());
+    if (cur) {
+      if (animate && !reduced) { cur.classList.add("out"); cur.addEventListener("animationend", () => cur.remove(), { once: true }); }
+      else cur.remove();
+    }
+    s.append(el("span", "dg" + (animate && cur && !reduced ? " in" : ""), ch));
+  }
+  let firstTick = true;
+  function tick() {
+    const d = new Date();
+    const h = d.getHours(), m = d.getMinutes(), s = d.getSeconds();
+    const hs = cfg.h24 ? String(h).padStart(2, "0") : String(h % 12 || 12).padStart(2, " ");
+    const ms = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
+    const anim = !firstTick && document.visibilityState === "visible";
+    setSlot("h1", hs[0].trim(), anim); setSlot("h2", hs[1], anim);
+    setSlot("m1", ms[0], anim); setSlot("m2", ms[1], anim);
+    setSlot("s1", ss[0], anim); setSlot("s2", ss[1], anim);
+    $("ampm").textContent = cfg.h24 ? "" : (h < 12 ? "AM" : "PM");
+    const bar = $("minBar");
+    if (s === 0 || firstTick) { bar.style.transition = "none"; bar.style.transform = `scaleX(${s / 60})`; void bar.offsetWidth; bar.style.transition = ""; }
+    requestAnimationFrame(() => { bar.style.transform = `scaleX(${(s + 1) / 60})`; });
+    const wd = d.toLocaleDateString(undefined, { weekday: "long" });
+    const rest = d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+    const date = $("date");
+    if (date.dataset.v !== wd + rest) { date.dataset.v = wd + rest; date.replaceChildren(el("b", null, wd), document.createTextNode(" · " + rest)); }
+    firstTick = false;
+    everySecond();
+  }
+
+  // ---------- audio / wake lock ----------
+  let audioCtx = null, wakeLock = null;
+  function unlock() {
+    if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    if (cfg.wake && !wakeLock) wake(true);
+  }
+  document.addEventListener("pointerdown", unlock, { capture: true });
+  async function wake(on) {
+    try {
+      if (on && "wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        $("wlState").textContent = "On";
+        wakeLock.addEventListener("release", () => { wakeLock = null; $("wlState").textContent = "Paused, tap the page to resume"; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; $("wlState").textContent = "Off"; }
+      else if (on) $("wlState").textContent = "Not supported in this browser";
+      else $("wlState").textContent = "Off";
+    } catch { $("wlState").textContent = "Waiting for a tap on the page"; }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    firstTick = true; tick();
+    if (cfg.wake) wake(true);
+  });
+  function beep() {
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    [0, 0.18].forEach((off, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = i ? 1046 : 784; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, t + off); g.gain.exponentialRampToValueAtTime(0.25, t + off + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.16);
+      o.connect(g).connect(audioCtx.destination); o.start(t + off); o.stop(t + off + 0.2);
+    });
+  }
+  function alertUser() {
+    if (cfg.vib && navigator.vibrate) navigator.vibrate([220, 120, 220]);
+    if (cfg.snd) beep();
+    if (cfg.flash) { $("flash").classList.add("on"); setTimeout(() => $("flash").classList.remove("on"), 900); }
+  }
+
+  // ---------- toasts ----------
+  function toast(msg, kind) {
+    const t = el("div", "toast" + (kind ? " " + kind : ""), msg);
+    const box = $("toasts");
+    box.append(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
+    setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 350); }, 2800);
+  }
+
+  // ---------- websocket ----------
+  let ws, retry = 0, pingT, fails = 0;
+  function connect() {
+    const url = location.origin.replace(/^http/, "ws") + "/ws/ui";
+    $("srvInfo").textContent = url;
+    ws = new WebSocket(url);
+    ws.onopen = () => {
+      retry = 0; fails = 0; setConn(true);
+      clearInterval(pingT); pingT = setInterval(() => { if (ws.readyState === 1) ws.send("ping"); }, 30000);
+    };
+    ws.onmessage = (ev) => { if (ev.data === "pong") return; let m; try { m = JSON.parse(ev.data); } catch { return; } handle(m); };
+    ws.onclose = () => {
+      setConn(false); clearInterval(pingT);
+      fails++;
+      // After repeated failures the Access session has probably expired: reload to log in again.
+      if (fails >= 6) { location.reload(); return; }
+      setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++));
+    };
+  }
+  function send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } toast("Not connected to the server", "err"); return false; }
+  const cmd = (name, extra) => send({ type: "cmd", pc: current, cmd: name, ...extra });
+  function setConn(on) { $("srvDot").classList.toggle("on", on); $("srvTxt").textContent = on ? "live" : "reconnecting"; }
+  $("reconn").onclick = () => { try { ws.close(); } catch {} };
+
+  function handle(m) {
+    switch (m.type) {
+      case "snapshot":
+        blocked = new Set(m.blocked || []);
+        $("meInfo").textContent = m.me || "–";
+        for (const v of pcs.values()) v.online = false;
+        for (const p of m.pcs) pcs.set(p.pc, { ...(pcs.get(p.pc) || {}), online: true, info: p.info });
+        for (const n of blocked) pcs.delete(n);
+        notifs = m.notifs || [];
+        renderPcs(); renderNotifs(); renderAll(); renderBlocked();
+        break;
+      case "pc-removed":
+        blocked = new Set(m.blocked || []);
+        pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc);
+        if (current === m.pc) current = "";
+        renderPcs(); renderAll(); renderBlocked();
+        toast("Removed " + m.pc, "ok");
+        break;
+      case "blocked": blocked = new Set(m.blocked || []); renderBlocked(); break;
+      case "pc": {
+        if (blocked.has(m.pc)) break;
+        const p = pcs.get(m.pc) || {};
+        p.online = m.online; if (m.info) p.info = m.info;
+        if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); }
+        pcs.set(m.pc, p);
+        renderPcs(); renderAll();
+        break;
+      }
+      case "stats": {
+        if (blocked.has(m.pc)) break;
+        const p = pcs.get(m.pc) || { online: true, info: {} };
+        p.stats = m; p.online = true; pcs.set(m.pc, p);
+        const h = histFor(m.pc);
+        h.cpu.push(clamp(m.cpu)); h.ram.push(clamp(m.ram && m.ram.percent));
+        h.gpu.push(m.gpu ? clamp(m.gpu.load) : 0);
+        h.down.push(m.net ? m.net.down : 0); h.up.push(m.net ? m.net.up : 0);
+        for (const k in h) if (h[k].length > HIST) h[k].shift();
+        if (!current) renderPcs();
+        if (m.pc === current) { renderStats(); if (page === "procs") renderProcs(); }
+        break;
+      }
+      case "media":
+        if (blocked.has(m.pc)) break;
+        media.set(m.pc, { ...m, at: performance.now() });
+        if (m.pc === current) renderMedia();
+        break;
+      case "clip":
+        if (blocked.has(m.pc)) break;
+        clips.set(m.pc, { text: m.text, at: m.at });
+        if (m.pc === current) renderClip();
+        break;
+      case "power":
+        power.set(m.pc, m.pending);
+        if (m.pc === current) renderPower();
+        break;
+      case "notif":
+        notifs.push(m.n); if (notifs.length > 50) notifs.shift();
+        if (page !== "notifs") { unread++; updateBadge(); }
+        renderNotifs(); alertUser();
+        break;
+      case "notifs-cleared": notifs = []; renderNotifs(); break;
+      case "result": if (m.msg) toast(m.msg, m.ok ? "ok" : "err"); break;
+    }
+  }
+  const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
+  function histFor(pc) { if (!hist.has(pc)) hist.set(pc, { cpu: [], ram: [], gpu: [], down: [], up: [] }); return hist.get(pc); }
+  const cur = () => pcs.get(current);
+  const caps = () => { const p = cur(); return (p && p.info && p.info.caps) || {}; };
+
+  // ---------- PC picker ----------
+  function renderPcs() {
+    const sel = $("pcSel"); sel.replaceChildren();
+    const names = [...pcs.keys()].sort();
+    disarmRemove();
+    if (!names.length) { sel.append(new Option("No PC online", "")); current = ""; $("rmPc").disabled = true; $("pcDot").classList.remove("on"); return; }
+    if (!current || !pcs.has(current)) current = names.find((n) => pcs.get(n).online) || names[0];
+    for (const n of names) sel.append(new Option(n + (pcs.get(n).online ? "" : "  (offline)"), n, false, n === current));
+    $("rmPc").disabled = false;
+    $("pcDot").classList.toggle("on", !!pcs.get(current).online);
+  }
+  $("pcSel").onchange = (e) => { current = e.target.value; cfg.pc = current; save(); renderPcs(); renderAll(); };
+
+  let rmTimer;
+  function disarmRemove() { clearTimeout(rmTimer); $("rmPc").classList.remove("armed"); $("rmPc").querySelector("span").textContent = "Remove"; }
+  $("rmPc").onclick = () => {
+    if (!current) return;
+    const b = $("rmPc");
+    if (!b.classList.contains("armed")) {
+      b.classList.add("armed"); b.querySelector("span").textContent = "Sure?";
+      rmTimer = setTimeout(disarmRemove, 3000);
+      return;
+    }
+    disarmRemove();
+    send({ type: "remove-pc", pc: current });
+  };
+
+  // generic two-tap confirm for text buttons
+  function armTap(b, fn) {
+    if (b.classList.contains("armed")) { clearTimeout(b._arm); b.classList.remove("armed"); b.textContent = b.dataset.label; fn(); return; }
+    if (!b.dataset.label) b.dataset.label = b.textContent;
+    b.classList.add("armed"); b.textContent = "Tap again";
+    b._arm = setTimeout(() => { b.classList.remove("armed"); b.textContent = b.dataset.label; }, 3000);
+  }
+
+  function renderBlocked() {
+    const box = $("blockedList");
+    if (!blocked.size) { box.replaceChildren(el("div", "empty", "None")); return; }
+    box.replaceChildren(...[...blocked].sort().map((n) => {
+      const r = el("div", "row");
+      const tx = el("div", "tx"); tx.append(el("b", null, n), el("small", null, "Can't connect until allowed"));
+      const b = el("button", "btn sm", "Allow"); b.type = "button";
+      b.onclick = () => send({ type: "allow-pc", pc: n });
+      r.append(tx, b);
+      return r;
+    }));
+  }
+
+  // ---------- home ----------
+  function renderAll() { renderStats(); renderMedia(); renderActions(); renderPower(); renderClip(); renderProcs(); }
+
+  function tween(node, to, fmt) {
+    cancelAnimationFrame(node._raf);
+    if (to == null) { node._v = null; node.textContent = "–"; return; }
+    const from = node._v == null ? to : node._v;
+    node._v = to;
+    if (reduced || from === to) { node.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 600), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = fmt(from + (to - from) * e);
+      if (k < 1) node._raf = requestAnimationFrame(step);
+    };
+    node._raf = requestAnimationFrame(step);
+  }
+  function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; }
+  function fmtRate(b) { b = Math.max(0, b || 0); return b < 1024 ? Math.round(b) + " B/s" : b < 1048576 ? (b / 1024).toFixed(b < 10240 ? 1 : 0) + " KB/s" : (b / 1048576).toFixed(1) + " MB/s"; }
+  function fmtGB(g) { return g >= 1000 ? (g / 1024).toFixed(1) + " TB" : Math.round(g) + " GB"; }
+  const timeOpts = () => ({ hour: cfg.h24 ? "2-digit" : "numeric", minute: "2-digit", hour12: !cfg.h24 });
+
+  function renderStats() {
+    const p = cur(), s = p && p.online && p.stats;
+    const off = p && !p.online;
+    const h = current ? histFor(current) : null;
+    tween($("cpu"), s ? clamp(s.cpu) : null, (v) => Math.round(v));
+    tween($("ram"), s ? clamp(s.ram.percent) : null, (v) => Math.round(v));
+    $("cpuCard").classList.toggle("hot", !!s && s.cpu >= 85);
+    $("ramCard").classList.toggle("hot", !!s && s.ram.percent >= 90);
+    $("cpuSub").textContent = s && h.cpu.length ? `avg ${Math.round(h.cpu.reduce((a, b) => a + b, 0) / h.cpu.length)} · peak ${Math.round(Math.max(...h.cpu))}` : off ? "offline" : "";
+    $("ramS").textContent = s ? `${s.ram.used.toFixed(1)} / ${s.ram.total.toFixed(1)} GB` : off ? "offline" : "";
+
+    const g = s && s.gpu;
+    $("gpuCard").hidden = !g;
+    if (g) {
+      tween($("gpu"), clamp(g.load), (v) => Math.round(v));
+      $("gpuTemp").textContent = Math.round(g.temp) + "°C";
+      $("gpuTemp").classList.toggle("hot", g.temp >= 83);
+      $("gpuCard").classList.toggle("hot", g.load >= 95);
+      $("gpuSub").textContent = `${g.name.replace(/^NVIDIA (GeForce )?/, "")} · ${(g.memUsed / 1024).toFixed(1)} / ${(g.memTotal / 1024).toFixed(0)} GB`;
+    }
+    $("netCard").classList.toggle("wide", !g);
+    $("netDown").textContent = s && s.net ? fmtRate(s.net.down) : "–";
+    $("netUp").textContent = s && s.net ? fmtRate(s.net.up) : "–";
+
+    const disks = (s && s.disks) || [];
+    $("diskCard").hidden = !disks.length;
+    $("diskList").replaceChildren(...disks.map((d) => {
+      const pct = d.total ? d.used / d.total * 100 : 0;
+      const r = el("div", "disk");
+      const bar = el("div", "dbar"), i = el("i"); i.style.width = pct.toFixed(1) + "%"; i.classList.toggle("hot", pct >= 90); bar.append(i);
+      r.append(el("b", null, d.name), el("span", "dl", d.label || ""), el("span", "ds", `${fmtGB(d.total - d.used)} free of ${fmtGB(d.total)}`), bar);
+      return r;
+    }));
+
+    $("up").textContent = s ? fmtUp(s.uptime) : off ? "Offline" : "–";
+    $("host").textContent = p && p.info ? (p.info.os || p.info.host || "") : "";
+    const ip = p && p.info && p.info.ip ? p.info.ip : "";
+    $("ip").textContent = ip;
+    $("boot").textContent = s ? (ip ? " · " : "") + "since " + new Date(Date.now() - s.uptime * 1000).toLocaleString([], { weekday: "short", ...timeOpts() }) : "";
+    drawCharts();
+  }
+  $("ip").onclick = () => {
+    const ip = $("ip").textContent; if (!ip) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(ip) : Promise.reject()).then(() => toast("Copied " + ip, "ok"), () => toast(ip));
+  };
+
+  // ---------- charts: smooth area lines, newest point on the right ----------
+  const varOf = (node, name) => getComputedStyle(node).getPropertyValue(name).trim();
+  function drawChart(canvas, series, max) {
+    const w = canvas.clientWidth, hgt = canvas.clientHeight;
+    if (!w || !hgt) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(hgt * dpr); }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, hgt);
+    const top = 8, bot = hgt - 1, Y = (v) => bot - Math.min(1, v / max) * (bot - top);
+    ctx.strokeStyle = varOf(document.body, "--hair"); ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(0, Math.round(Y(max / 2)) + .5); ctx.lineTo(w, Math.round(Y(max / 2)) + .5); ctx.stroke(); ctx.setLineDash([]);
+    const step = w / (HIST - 1);
+    for (const { data, color } of series) {
+      if (data.length < 2) continue;
+      const pts = data.map((v, i) => [w - 4 - (data.length - 1 - i) * step, Y(v)]);
+      const path = () => {
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2;
+          ctx.bezierCurveTo(mx, y0, mx, y1, x1, y1);
+        }
+      };
+      const g = ctx.createLinearGradient(0, top, 0, bot);
+      g.addColorStop(0, color + "50"); g.addColorStop(1, color + "00");
+      ctx.beginPath(); path(); ctx.lineTo(pts[pts.length - 1][0], bot); ctx.lineTo(pts[0][0], bot); ctx.closePath();
+      ctx.fillStyle = g; ctx.fill();
+      ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = 1.75; ctx.lineJoin = "round"; ctx.stroke();
+      const [ex, ey] = pts[pts.length - 1];
+      ctx.fillStyle = color + "33"; ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  function drawCharts() {
+    const p = cur(), live = p && p.online;
+    const h = current && live ? histFor(current) : { cpu: [], ram: [], gpu: [], down: [], up: [] };
+    const c = (id) => varOf($(id), "--c");
+    drawChart($("cpuChart"), [{ data: h.cpu, color: c("cpuCard") }], 100);
+    drawChart($("ramChart"), [{ data: h.ram, color: c("ramCard") }], 100);
+    if (!$("gpuCard").hidden) drawChart($("gpuChart"), [{ data: h.gpu, color: c("gpuCard") }], 100);
+    const peak = Math.max(64 * 1024, ...h.down, ...h.up) * 1.15;
+    drawChart($("netChart"), [{ data: h.down, color: varOf(document.body, "--down") }, { data: h.up, color: varOf(document.body, "--up") }], peak);
+  }
+  new ResizeObserver(() => drawCharts()).observe($("cpuChart"));
+
+  // ---------- now playing + volume ----------
+  const fmtT = (s) => { s = Math.max(0, Math.floor(s || 0)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${m}:${String(s % 60).padStart(2, "0")}`; };
+  let volDrag = 0, volSendT = 0, volPending = null;
+  function renderMedia() {
+    const p = cur(), c = caps();
+    const show = !!(p && p.online && (c.media || c.audio));
+    $("mediaWrap").hidden = !show;
+    if (!show) return;
+    const st = media.get(current) || {};
+    const np = st.np;
+    $("npTitle").textContent = np ? (np.title || "Unknown title") : (c.media ? "Nothing playing" : "Media controls");
+    $("npArtist").textContent = np ? [np.artist, np.album].filter(Boolean).join(" · ") : (c.media ? "Play something on the PC" : "Title and artist need Windows PowerShell 5.1 on the PC");
+    $("npApp").textContent = np && np.app ? np.app : "";
+    vis($("icPlay"), !(np && np.playing)); vis($("icPause"), !!(np && np.playing));
+    $("npProg").hidden = !(np && np.dur > 0);
+    tickMedia();
+    const hasVol = c.audio && st.vol != null;
+    $("volRow").hidden = !hasVol;
+    if (hasVol) {
+      if (!volDrag) setVolUi(st.vol);
+      $("muteBtn").setAttribute("aria-pressed", String(!!st.mute));
+      vis($("icWave"), !st.mute); vis($("icX"), !!st.mute);
+      $("micBtn").hidden = st.mic == null;
+      $("micBtn").setAttribute("aria-pressed", String(!!st.mic));
+      vis($("icMicX"), !!st.mic);
+    }
+  }
+  function setVolUi(v) { const r = $("volR"); r.value = v; r.style.setProperty("--p", v + "%"); $("volV").textContent = v; }
+  function tickMedia() {
+    const st = media.get(current); const np = st && st.np;
+    if (!np || !(np.dur > 0)) return;
+    const pos = Math.min(np.dur, np.pos + (np.playing ? (performance.now() - st.at) / 1000 : 0));
+    $("npBar").style.width = (pos / np.dur * 100).toFixed(2) + "%";
+    $("npPos").textContent = fmtT(pos); $("npDur").textContent = fmtT(np.dur);
+  }
+  document.querySelectorAll("[data-media]").forEach((b) => b.onclick = () => {
+    const a = b.dataset.media;
+    if (!cmd("media", { action: a })) return;
+    const st = media.get(current);
+    if (a === "toggle" && st && st.np) { st.np.playing = !st.np.playing; st.np.pos += (performance.now() - st.at) / 1000 * (st.np.playing ? 0 : 1); st.at = performance.now(); renderMedia(); }
+  });
+  $("volR").addEventListener("input", (e) => {
+    const v = Number(e.target.value);
+    volDrag = Date.now(); setVolUi(v); volPending = v;
+    if (Date.now() - volSendT > 120) { volSendT = Date.now(); cmd("volume", { value: v }); volPending = null; }
+  });
+  $("volR").addEventListener("change", (e) => {
+    const v = Number(e.target.value);
+    cmd("volume", { value: v }); volPending = null;
+    const st = media.get(current); if (st) { st.vol = v; if (v > 0) st.mute = false; }
+    setTimeout(() => { volDrag = 0; }, 900);
+  });
+  $("muteBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mute = !st.mute; cmd("mute", { on: st.mute }); renderMedia(); };
+  $("micBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mic = !st.mic; cmd("micmute", { on: st.mic }); renderMedia(); };
+
+  // ---------- launch ----------
+  function renderActions() {
+    const box = $("actions"); box.replaceChildren();
+    const p = cur();
+    if (!p || !p.online) { box.append(el("div", "empty", p ? "This PC is offline" : "Select an online PC")); return; }
+    const acts = (p.info && p.info.actions) || [];
+    if (!acts.length) { box.append(el("div", "empty", "No launch buttons in the agent's config")); return; }
+    for (const a of acts) {
+      const b = el("button", "act"); b.type = "button";
+      const st = el("span", "st", "Open");
+      b.append(el("span", "l", a.label || a.id), st);
+      b.addEventListener("pointerdown", (e) => {
+        const r = b.getBoundingClientRect();
+        b.style.setProperty("--x", (e.clientX - r.left) + "px"); b.style.setProperty("--y", (e.clientY - r.top) + "px");
+      });
+      b.onclick = () => {
+        if (!cmd("launch", { id: a.id })) return;
+        b.classList.add("fire", "sent"); st.textContent = "Sent";
+        requestAnimationFrame(() => requestAnimationFrame(() => b.classList.remove("fire")));
+        clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("sent"); st.textContent = "Open"; }, 1600);
+      };
+      box.append(b);
+    }
+  }
+
+  // ---------- power ----------
+  function renderPower() {
+    const p = cur();
+    $("powerWrap").hidden = !(p && p.online);
+    if (!p || !p.online) return;
+    const allowed = !!(p.info && p.info.power);
+    $("pgrid").hidden = !allowed; $("poff").hidden = allowed;
+    tickPower();
+  }
+  function tickPower() {
+    const pend = power.get(current);
+    const left = pend ? Math.ceil((pend.at - Date.now()) / 1000) : 0;
+    $("pend").hidden = !pend || left < -5;
+    if (pend) $("pendTxt").textContent = left > 0 ? `${pend.kind === "restart" ? "Restarting" : "Shutting down"} in ${left} s` : (pend.kind === "restart" ? "Restarting…" : "Shutting down…");
+  }
+  document.querySelectorAll("[data-power]").forEach((b) => b.onclick = () => {
+    const go = () => cmd("power", { action: b.dataset.power });
+    if (b.dataset.confirm) armTap(b, go); else go();
+  });
+
+  // ---------- clipboard sync ----------
+  function relTime(ms) {
+    if (!ms) return "";
+    const s = (Date.now() - ms) / 1000;
+    if (s < 45) return "just now"; if (s < 90) return "a minute ago";
+    if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+    return new Date(ms).toLocaleDateString();
+  }
+  function renderClip() {
+    const p = cur(), c = caps();
+    const show = !!(p && p.online && c.clip);
+    $("clipWrap").hidden = !show;
+    if (!show) return;
+    const cl = clips.get(current);
+    const box = $("clipText");
+    const txt = cl ? cl.text : "";
+    box.textContent = txt || (cl ? "Empty, or not text" : "Waiting for the PC…");
+    box.classList.toggle("none", !txt);
+    $("clipMeta").textContent = cl && cl.at ? "copied " + relTime(cl.at) : "";
+  }
+  const markSynced = (text) => { clipSync[current] = text; saveClipSync(); $("clipBoth").hidden = true; };
+  async function readPhone() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) return null;
+    try { return await navigator.clipboard.readText(); } catch { return null; }
+  }
+  async function toPhone(text) {
+    try { await navigator.clipboard.writeText(text); markSynced(text); toast("PC clipboard copied to this phone", "ok"); return true; }
+    catch { toast("The browser blocked it. Tap “PC → phone” to finish.", "err"); return false; }
+  }
+  function toPc(text) { if (cmd("clip-set", { text })) markSynced(text); }
+  let choice = null;
+  $("clipSync").onclick = async () => {
+    const cl = clips.get(current);
+    const pcText = cl ? cl.text : null;
+    const phone = await readPhone();
+    const last = clipSync[current];
+    if (phone === null && pcText === null) { toast("Couldn't read either clipboard", "err"); return; }
+    if (phone !== null && phone === pcText) { markSynced(phone); toast("Already in sync", "ok"); return; }
+    const phoneNew = phone !== null && phone !== "" && phone !== last;
+    const pcNew = pcText !== null && pcText !== "" && pcText !== last;
+    if (phoneNew && !pcNew) return toPc(phone);
+    if (pcNew && !phoneNew) return toPhone(pcText);
+    if (phoneNew && pcNew) { choice = { phone, pc: pcText }; $("clipBoth").hidden = false; return; }
+    if (phone === null) { toast("Allow clipboard access in the browser so Tether can read the phone's clipboard", "err"); return; }
+    toast("Nothing new to sync");
+  };
+  $("keepPhone").onclick = () => { if (choice) toPc(choice.phone); };
+  $("keepPc").onclick = () => { if (choice) toPhone(choice.pc); };
+  $("clipToPhone").onclick = () => { const cl = clips.get(current); if (!cl || !cl.text) { toast("The PC clipboard is empty", "err"); return; } toPhone(cl.text); };
+  $("clipToPc").onclick = async () => {
+    const phone = await readPhone();
+    if (phone === null) { toast("Allow clipboard access in the browser to read the phone's clipboard", "err"); return; }
+    if (!phone) { toast("The phone clipboard is empty", "err"); return; }
+    toPc(phone);
+  };
+
+  // ---------- processes ----------
+  const armed = new Set();
+  function renderProcs() {
+    const box = $("procs");
+    const p = cur(), s = p && p.online && p.stats;
+    if (!s || !s.procs) { box.replaceChildren(el("div", "empty", p && !p.online ? "This PC is offline" : "No data yet")); return; }
+    const q = $("q").value.trim().toLowerCase();
+    let list = s.procs.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.pid) === q);
+    list.sort(sortBy === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b[sortBy] - a[sortBy]);
+    list = list.slice(0, 150);
+    if (!list.length) { box.replaceChildren(el("div", "empty", "No matching process")); return; }
+    const frag = document.createDocumentFragment();
+    for (const x of list) {
+      const r = el("div", "prow");
+      const n = el("div", "n", x.name); n.append(el("small", null, x.pid));
+      const c = el("div", "c", x.cpu.toFixed(1) + "%"); c.style.setProperty("--w", Math.min(100, x.cpu) + "%");
+      const end = el("button", "btn sm danger", "End"); end.type = "button";
+      end.onclick = () => {
+        if (!end.classList.contains("armed")) {
+          end.classList.add("armed"); end.textContent = "Sure?";
+          armed.add(x.pid);
+          setTimeout(() => { armed.delete(x.pid); end.classList.remove("armed"); end.textContent = "End"; }, 3000);
+          return;
+        }
+        armed.delete(x.pid);
+        cmd("kill", { pid: x.pid, name: x.name });
+      };
+      if (armed.has(x.pid)) { end.classList.add("armed"); end.textContent = "Sure?"; }
+      r.append(n, c, el("div", "m", x.mem < 1024 ? Math.round(x.mem) + " MB" : (x.mem / 1024).toFixed(1) + " GB"), end);
+      frag.append(r);
+    }
+    box.replaceChildren(frag);
+  }
+  $("q").oninput = renderProcs;
+
+  // ---------- notifications ----------
+  function notifEl(n) {
+    const d = el("div", "notif");
+    const app = n.app || "App";
+    const body = el("div");
+    const meta = el("div", "nm");
+    const left = el("span"); left.append(el("span", "app", app), document.createTextNode(pcs.size > 1 && n.pc ? "  · " + n.pc : ""));
+    meta.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], timeOpts())));
+    body.append(meta);
+    if (n.title) body.append(el("div", "t", n.title));
+    if (n.body) body.append(el("div", "b", n.body));
+    d.append(el("div", "av", app.trim().charAt(0).toUpperCase() || "•"), body);
+    return d;
+  }
+  function renderNotifs() {
+    const rev = [...notifs].reverse();
+    $("homeNotifs").replaceChildren(...(rev.length ? rev.slice(0, 4).map(notifEl) : [el("div", "empty", "Nothing yet")]));
+    $("allNotifs").replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No alerts")]));
+  }
+  function updateBadge() { const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread; }
+  $("clearN").onclick = () => send({ type: "clear-notifs" });
+
+  // ---------- once a second ----------
+  let secN = 0;
+  function everySecond() {
+    tickMedia(); tickPower();
+    if (++secN % 15 === 0) renderClip();
+  }
+
+  // ---------- navigation ----------
+  document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
+    if (page === b.dataset.p) return;
+    page = b.dataset.p;
+    document.body.dataset.page = page;
+    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".page").forEach((x) => x.classList.toggle("on", x.id === "p-" + page));
+    if (page === "notifs") { unread = 0; updateBadge(); }
+    if (page === "procs") renderProcs();
+    if (page === "home") requestAnimationFrame(drawCharts);
+    $("q").blur();
+    window.scrollTo(0, 0);
+    requestAnimationFrame(paintAllSegs);
+  });
+
+  // ---------- segmented controls with a sliding pill ----------
+  function paintSeg(seg, value) {
+    let pill = seg.querySelector(".pill");
+    if (!pill) { pill = el("span", "pill"); seg.prepend(pill); }
+    let on = null;
+    seg.querySelectorAll("button").forEach((b) => { const yes = b.dataset.v === value; b.setAttribute("aria-pressed", String(yes)); if (yes) on = b; });
+    if (on && on.offsetWidth) {
+      const first = !pill.style.width;
+      if (first) pill.style.transition = "none";
+      pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`;
+      if (first) { void pill.offsetWidth; pill.style.transition = ""; }
+    }
+  }
+  const segValue = (seg) => {
+    if (!seg.dataset.key) return sortBy;
+    const v = cfg[seg.dataset.key];
+    return typeof v === "boolean" ? (v ? "1" : "0") : String(v);
+  };
+  function paintAllSegs() { document.querySelectorAll(".seg").forEach((s) => paintSeg(s, segValue(s))); }
+  document.querySelectorAll(".seg").forEach((seg) => {
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const key = seg.dataset.key;
+      if (key) {
+        cfg[key] = typeof defaults[key] === "boolean" ? b.dataset.v === "1" : b.dataset.v; save();
+        if (key === "wake") wake(cfg.wake);
+        if (key === "h24") { firstTick = true; tick(); renderNotifs(); renderStats(); }
+        if (key === "theme") applyTheme();
+      } else { sortBy = b.dataset.v; renderProcs(); }
+      paintSeg(seg, segValue(seg));
+    });
+  });
+  addEventListener("resize", paintAllSegs);
+  if (document.fonts) document.fonts.ready.then(() => { paintAllSegs(); drawCharts(); });
+  $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
+
+  // ---------- start ----------
+  applyTheme();
+  (function loop() { tick(); setTimeout(loop, 1000 - (Date.now() % 1000) + 8); })();
+  paintAllSegs();
+  renderNotifs(); renderBlocked(); renderAll();
+  if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
+  connect();
+})();
