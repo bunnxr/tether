@@ -4,7 +4,7 @@
    Light inverts the washes. Every colour below comes from these variables. */
 :root,[data-theme=dark]{
   --bg:#050609;--ink:#e8ebf4;--mute:#8b93a7;--dim:#4d5470;--ph:#5a6278;
-  --surface:rgba(255,255,255,.028);--surface2:rgba(255,255,255,.055);--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.16);--hair:rgba(255,255,255,.045);
+  --surface:rgba(255,255,255,.04);--surface2:rgba(255,255,255,.07);--surface3:rgba(255,255,255,.1);--border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.16);--hair:rgba(255,255,255,.045);
   --acc:#1a37c2;--acc-text:#8191dd;--acc-soft:rgba(129,145,221,.14);
   --cpu:#8191dd;--ram:#6fd6c0;--gpu:#f2b84b;--down:#8191dd;--up:#c49cff;--bad:#ff6b61;--ok:#34d399;
   --navbg:rgba(14,16,24,.72);--solid:#0e1018;--barbg:rgba(10,12,18,.86);--toastbg:rgba(16,18,26,.92);--optbg:#0b0d14;--track:rgba(255,255,255,.1);--thumb:#e8ebf4;
@@ -12,14 +12,14 @@
   color-scheme:dark}
 [data-theme=oled]{
   --bg:#000;--ink:#e6e8ee;--mute:#8a90a0;--dim:#4a4f5e;--ph:#565b6a;
-  --surface:#000;--surface2:#0a0a0a;--border:rgba(255,255,255,.1);--border2:rgba(255,255,255,.2);--hair:rgba(255,255,255,.06);
+  --surface:#0b0b0d;--surface2:#151518;--surface3:#1d1d21;--border:rgba(255,255,255,.1);--border2:rgba(255,255,255,.2);--hair:rgba(255,255,255,.06);
   --acc-soft:rgba(129,145,221,.16);
   --navbg:#000;--solid:#000;--barbg:#000;--toastbg:#000;--optbg:#000;--track:rgba(255,255,255,.12);
   --glow1:transparent;--glow2:transparent;--shadow:none;
   color-scheme:dark}
 [data-theme=light]{
   --bg:#f4f5f9;--ink:#12141b;--mute:#5b6276;--dim:#8a90a3;--ph:#9aa0b2;
-  --surface:rgba(255,255,255,.75);--surface2:#fff;--border:rgba(16,20,40,.08);--border2:rgba(16,20,40,.18);--hair:rgba(16,20,40,.06);
+  --surface:#fff;--surface2:#eef0f5;--surface3:#e4e7ee;--border:rgba(16,20,40,.08);--border2:rgba(16,20,40,.18);--hair:rgba(16,20,40,.06);
   --acc-text:#2c48d6;--acc-soft:rgba(44,72,214,.1);
   --cpu:#3b55d9;--ram:#0f9f86;--gpu:#c98a12;--down:#3b55d9;--up:#8b5cf6;--bad:#e5483d;--ok:#0f9f6e;
   --navbg:rgba(255,255,255,.78);--solid:#fff;--barbg:rgba(255,255,255,.9);--toastbg:rgba(255,255,255,.95);--optbg:#fff;--track:rgba(16,20,40,.12);--thumb:#12141b;
@@ -148,8 +148,12 @@ h2{margin:30px 2px 12px;font:600 13px/1.2 var(--sans);letter-spacing:.06em;text-
 .strips.off .ss,.strips.off .dbar{opacity:.35}
 
 /* ---------- now playing + volume ---------- */
-.media{padding:16px 18px 18px;--c:var(--acc-text)}
-.npt{margin-top:12px;font:600 19px/1.25 var(--sans);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.media{padding:16px 18px 18px}
+.mhead{display:flex;align-items:center;gap:16px;min-width:0}
+.art{flex:none;display:grid;place-items:center;width:64px;height:64px;border-radius:14px;background:var(--acc-soft);color:var(--acc-text)}
+.mmeta{min-width:0;flex:1}
+.mmeta .sub{font:500 11px var(--mono);letter-spacing:.04em;color:var(--mute)}
+.npt{margin-top:3px;font:600 19px/1.25 var(--sans);letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .npa{margin-top:2px;font:400 14px var(--sans);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:1.5em}
 .prog{height:4px;margin-top:14px;border-radius:2px;background:var(--track);overflow:hidden}
 .prog i{display:block;height:100%;width:0;border-radius:2px;background:var(--ink);transition:width 1s linear}
@@ -210,6 +214,7 @@ input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radiu
 .clipboth .btn{flex:1}
 .clipbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .clipbtns .pri{grid-column:1/-1}
+.cliphelp{margin:10px 2px 0;font:400 12px/1.45 var(--sans);color:var(--dim)}
 
 /* ---------- alerts ---------- */
 .list>.notif+.notif{border-top:1px solid var(--border)}
@@ -264,7 +269,8 @@ input::placeholder{color:var(--ph)}
 /* ---------- wide content area: Home in two columns ---------- */
 @container (min-width:720px){
   .home{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 26px;align-items:start;margin-top:20px}
-  .home .col2>h2:first-child{margin-top:0}
+  .home .col2>h2:first-child,.home .col2>div:first-child>h2{margin-top:0}
+  .home .col1>h2:first-child{margin-top:0}
 }
 
 /* ---------- landscape: sidebar ---------- */
@@ -319,3 +325,20 @@ input::placeholder{color:var(--ph)}
 }
 @media (max-width:380px){ .sr{grid-template-columns:36px 84px minmax(0,1fr) 92px;gap:8px} .sv{font-size:15px} }
 @media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important;transition:none!important} }
+
+/* ---------- no outlines ----------
+   Panels, tiles and controls are told apart by their fill, not by a border line. Buttons sit one
+   step lighter than the card under them; hover and press go one step further. */
+.card,.act,.pcsel,.search,.seg,.vb,.btn,nav,.cliptext,.acts .empty{border-color:transparent}
+.side{border-right-color:transparent}
+.btn,.vb{background:var(--surface2)}
+.btn:hover,.vb:hover,.act:hover{background:var(--surface3);border-color:transparent}
+.card .seg,.card .search{background:var(--surface2)}
+.btn.pri{background:var(--acc);border-color:transparent}
+.btn.armed,.btn.armed:hover{background:var(--bad)}
+.btn.danger:hover{border-color:transparent;background:color-mix(in srgb,var(--bad) 14%,var(--surface2))}
+.vb[aria-pressed=true]{border-color:transparent}
+.acts .empty{background:var(--surface)}
+.pcsel:focus-within,.search:focus-within{border-color:transparent;box-shadow:0 0 0 2px var(--acc-text)}
+[data-theme=light] .card,[data-theme=light] .act,[data-theme=light] .pcsel{box-shadow:0 1px 2px rgba(16,20,40,.05),0 4px 16px rgba(16,20,40,.04)}
+@media (orientation:landscape) and (min-width:600px){ nav{background:var(--surface)} }

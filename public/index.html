@@ -73,12 +73,37 @@
     <section class="page on" id="p-home">
       <div class="home">
         <div class="col1">
+          <h2>Launch</h2>
+          <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
+
+          <div id="powerWrap" hidden>
+            <h2>Power</h2>
+            <div class="card power">
+              <div class="pend" id="pend" hidden><span id="pendTxt"></span><button class="btn sm" type="button" data-power="cancel">Cancel</button></div>
+              <div class="pgrid" id="pgrid">
+                <button class="btn" type="button" data-power="lock" data-confirm="1">Lock</button>
+                <button class="btn" type="button" data-power="sleep" data-confirm="1">Sleep</button>
+                <button class="btn danger" type="button" data-power="restart" data-confirm="1">Restart</button>
+                <button class="btn danger" type="button" data-power="shutdown" data-confirm="1">Shut down</button>
+                <button class="btn cancel" type="button" data-power="cancel">Cancel a pending shut down</button>
+              </div>
+              <div class="poff" id="poff" hidden>Power controls are turned off on this PC. Turn them on in the agent's settings menu: press <code>S</code> when it starts, then option <code>2</code>.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col2">
           <div id="mediaWrap" hidden>
             <h2>Now playing</h2>
             <div class="card media">
-              <div class="sh"><span class="k">Media</span><span class="sub" id="npApp"></span></div>
-              <div class="npt" id="npTitle">Nothing playing</div>
-              <div class="npa" id="npArtist"></div>
+              <div class="mhead">
+                <div class="art" id="art"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+                <div class="mmeta">
+                  <div class="sub" id="npApp"></div>
+                  <div class="npt" id="npTitle">Nothing playing</div>
+                  <div class="npa" id="npArtist"></div>
+                </div>
+              </div>
               <div id="npProg" hidden><div class="prog"><i id="npBar"></i></div><div class="ptimes"><span id="npPos">0:00</span><span id="npDur">0:00</span></div></div>
               <div class="mctl">
                 <button class="mb" type="button" data-media="prev" aria-label="Previous"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5.5v13a.5.5 0 0 1-.78.42L9.5 12.4a.5.5 0 0 1 0-.8l9.72-6.52a.5.5 0 0 1 .78.42z"/></svg></button>
@@ -101,26 +126,9 @@
             </div>
           </div>
 
-          <h2>Launch</h2>
-          <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
+          <h2>Latest alerts</h2>
+          <div class="card list" id="homeNotifs"></div>
 
-          <div id="powerWrap" hidden>
-            <h2>Power</h2>
-            <div class="card power">
-              <div class="pend" id="pend" hidden><span id="pendTxt"></span><button class="btn sm" type="button" data-power="cancel">Cancel</button></div>
-              <div class="pgrid" id="pgrid">
-                <button class="btn" type="button" data-power="lock" data-confirm="1">Lock</button>
-                <button class="btn" type="button" data-power="sleep" data-confirm="1">Sleep</button>
-                <button class="btn danger" type="button" data-power="restart" data-confirm="1">Restart</button>
-                <button class="btn danger" type="button" data-power="shutdown" data-confirm="1">Shut down</button>
-                <button class="btn cancel" type="button" data-power="cancel">Cancel a pending shut down</button>
-              </div>
-              <div class="poff" id="poff" hidden>Power controls were turned off on this PC. To allow lock, sleep, restart and shut down again, start the agent with <code>-Power on</code>.</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="col2">
           <div id="clipWrap" hidden>
             <h2>Clipboard</h2>
             <div class="card clip">
@@ -131,13 +139,12 @@
               </div>
               <div class="clipbtns">
                 <button class="btn pri" type="button" id="clipSync">Sync clipboards</button>
-                <button class="btn" type="button" id="clipToPhone">PC → phone</button>
-                <button class="btn" type="button" id="clipToPc">Phone → PC</button>
+                <button class="btn" type="button" id="clipToPhone">Copy PC → phone</button>
+                <button class="btn" type="button" id="clipToPc">Send phone → PC</button>
               </div>
+              <p class="cliphelp">Sync moves whichever side changed since the last sync. The other two always copy one way.</p>
             </div>
           </div>
-          <h2>Latest alerts</h2>
-          <div class="card list" id="homeNotifs"></div>
         </div>
       </div>
     </section>
