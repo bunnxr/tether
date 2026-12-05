@@ -576,7 +576,19 @@ function Get-MediaState {
     [pscustomobject]@{ type = "media"; np = $np; vol = $vol; mute = $mute; mic = $mic }
 }
 
-function Invoke-Media([string]$action) {
+function Invoke-Media([string]$action, $value) {
+    # seek: jump to $value seconds into the track (media session only; media keys can't seek)
+    if ($action -eq "seek") {
+        if (-not $MediaReady) { return @($false, "Seeking needs Windows PowerShell 5.1 on the PC") }
+        try {
+            $s = Get-MediaSession
+            if (-not $s) { return @($false, "Nothing is playing") }
+            $tl = $s.GetTimelineProperties()
+            $ticks = [long](($tl.StartTime.TotalSeconds + [math]::Max(0, [double]$value)) * 10000000)
+            if (Wait-WinRt ($s.TryChangePlaybackPositionAsync($ticks)) ([bool])) { return @($true, "") }
+            return @($false, "This app doesn't allow seeking")
+        } catch { $script:MediaMgr = $null; return @($false, "Seek failed: $($_.Exception.Message)") }
+    }
     if ($MediaReady) {
         try {
             $s = Get-MediaSession
@@ -746,7 +758,7 @@ function Handle-Message($ws, [string]$text) {
             switch ($m.cmd) {
                 "launch"   { $res = Invoke-Launch $m.id }
                 "kill"     { $res = Invoke-Kill $m.pid $m.name }
-                "media"    { $res = Invoke-Media ([string]$m.action); $quiet = $res[0]; Request-MediaUpdate 450 }
+                "media"    { $res = Invoke-Media ([string]$m.action) $m.value; $quiet = $res[0]; Request-MediaUpdate 450 }
                 "volume"   { $res = Invoke-Audio "volume" $m.value; $quiet = $res[0]; Request-MediaUpdate 150 }
                 "mute"     { $res = Invoke-Audio "mute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }

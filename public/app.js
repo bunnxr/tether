@@ -396,13 +396,89 @@
     }
   }
   function setVolUi(v) { const r = $("volR"); r.value = v; r.style.setProperty("--p", v + "%"); $("volV").textContent = v; }
+  const npPos = (st, np) => Math.min(np.dur, np.pos + (np.playing ? (performance.now() - st.at) / 1000 : 0));
   function tickMedia() {
     const st = media.get(current); const np = st && st.np;
     if (!np || !(np.dur > 0)) return;
-    const pos = Math.min(np.dur, np.pos + (np.playing ? (performance.now() - st.at) / 1000 : 0));
-    $("npBar").style.width = (pos / np.dur * 100).toFixed(2) + "%";
-    $("npPos").textContent = fmtT(pos); $("npDur").textContent = fmtT(np.dur);
+    const pos = npPos(st, np);
+    if (scrub == null) $("npPos").textContent = fmtT(pos);
+    $("npDur").textContent = fmtT(np.dur);
+    startWave();
   }
+
+  // ---------- wavy progress line (like One UI 7) ----------
+  // Played part: a sine wave in the accent colour ending in a dot; the rest: a flat, dim line.
+  // The wave scrolls while playing and eases flat when paused. Drawn on a canvas, one loop at a time,
+  // and only while the player is on screen.
+  let waveRaf = 0, waveAmp = 0, wavePhase = 0, waveLast = 0;
+  function startWave() { if (!waveRaf) { waveLast = performance.now(); waveRaf = requestAnimationFrame(drawWave); } }
+  function drawWave(now) {
+    waveRaf = 0;
+    const c = $("npWave"), w = c.clientWidth, h = c.clientHeight;
+    const st = media.get(current), np = st && st.np;
+    if (!w || !h || !np || !(np.dur > 0) || document.hidden) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const dt = Math.min(64, now - waveLast) / 1000; waveLast = now;
+    const target = np.playing && !reduced ? 1 : 0;
+    waveAmp += (target - waveAmp) * Math.min(1, dt * 6);          // ease in / out over ~0.3 s
+    if (np.playing && !reduced) wavePhase += dt * 5.5;            // scroll speed
+    const pad = 7, mid = h / 2, line = Math.max(3, h * 0.14);
+    const x = pad + (w - pad * 2) * Math.min(1, (scrub != null ? scrub : npPos(st, np)) / np.dur);
+    const amp = (h / 2 - line - 2) * waveAmp, wl = Math.max(22, h * 1.15);
+    const acc = varOf(document.body, "--acc-text"), track = varOf(document.body, "--track");
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = line;
+    // remaining: flat
+    if (x < w - pad) { ctx.strokeStyle = track; ctx.beginPath(); ctx.moveTo(x + line, mid); ctx.lineTo(w - pad, mid); ctx.stroke(); }
+    // played: wave that settles to the line right before the dot
+    ctx.strokeStyle = acc; ctx.beginPath();
+    for (let px = pad; px <= x; px += 1.5) {
+      const fade = Math.min(1, (x - px) / (wl * 0.5));
+      const y = mid + Math.sin((px / wl) * Math.PI * 2 - wavePhase) * amp * fade;
+      px === pad ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
+    }
+    ctx.lineTo(x, mid); ctx.stroke();
+    // the dot
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x, mid, line * (scrub != null ? 2.6 : 1.9), 0, Math.PI * 2); ctx.fill();
+    if (np.playing || waveAmp > 0.01 || scrub != null) waveRaf = requestAnimationFrame(drawWave);
+  }
+
+  // Seeking: drag along the wave (or tap a spot). The dot and the time follow the finger; the jump is
+  // sent when you let go. Needs the media session on the PC (Windows PowerShell 5.1).
+  let scrub = null;   // seconds being dragged to, or null
+  const waveEl = $("npWave");
+  function scrubAt(e) {
+    const st = media.get(current), np = st && st.np;
+    if (!np || !(np.dur > 0)) return null;
+    const r = waveEl.getBoundingClientRect(), pad = 7;
+    return Math.min(1, Math.max(0, (e.clientX - r.left - pad) / (r.width - pad * 2))) * np.dur;
+  }
+  waveEl.addEventListener("pointerdown", (e) => {
+    if (!caps().media) { toast("Seeking needs Windows PowerShell 5.1 on the PC", "err"); return; }
+    const t = scrubAt(e); if (t == null) return;
+    scrub = t; $("npPos").textContent = fmtT(t);
+    waveEl.setPointerCapture(e.pointerId); startWave(); e.preventDefault();
+  });
+  waveEl.addEventListener("pointermove", (e) => {
+    if (scrub == null) return;
+    const t = scrubAt(e); if (t == null) return;
+    scrub = t; $("npPos").textContent = fmtT(t);
+  });
+  function endScrub(go) {
+    if (scrub == null) return;
+    const t = scrub; scrub = null;
+    if (go && cmd("media", { action: "seek", value: Math.round(t * 10) / 10 })) {
+      const st = media.get(current);
+      if (st && st.np) { st.np.pos = t; st.at = performance.now(); }
+    }
+    tickMedia();
+  }
+  waveEl.addEventListener("pointerup", () => endScrub(true));
+  waveEl.addEventListener("pointercancel", () => endScrub(false));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) startWave(); });
   document.querySelectorAll("[data-media]").forEach((b) => b.onclick = () => {
     const a = b.dataset.media;
     if (!cmd("media", { action: a })) return;

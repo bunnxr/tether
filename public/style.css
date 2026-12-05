@@ -589,3 +589,7 @@ body{overflow:hidden}
   #mediaWrap .mctl{gap:clamp(12px,4vw,22px)}
   #mediaWrap .media{padding-left:14px;padding-right:14px}
 }
+
+/* wavy progress line (canvas, drawn by app.js) */
+.wave{display:block;width:100%;height:clamp(22px,5.4vh,34px);margin-top:10px;cursor:pointer;touch-action:none}   /* touch-action: dragging seeks instead of swiping pages */
+@media (orientation:portrait) and (max-width:699px){ .wave{height:clamp(20px,6.5vw,30px)} }
