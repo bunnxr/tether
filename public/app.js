@@ -374,7 +374,7 @@
   function renderMedia() {
     const p = cur(), c = caps();
     const show = !!(p && p.online && (c.media || c.audio));
-    $("mediaWrap").hidden = !show;
+    if ($("mediaWrap").hidden === show) { $("mediaWrap").hidden = !show; restoreHome(); }   // stay on the same screen
     if (!show) return;
     const st = media.get(current) || {};
     const np = st.np;
@@ -630,18 +630,20 @@
   wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
   placeClock();
   const sideways = matchMedia("(orientation: landscape) and (max-height: 500px)");
-  // sideways phones: Home snaps one full-screen section at a time; remember which one is showing
-  // so a rotation lands back on it instead of somewhere in between
+  // Home snaps one full-screen section at a time on sideways phones, with Now playing ABOVE the clock:
+  // the page opens on the clock, swipe down for the player, swipe up for Launch and the rest.
+  // The section showing is remembered as an element (not a position number), so the player
+  // appearing or disappearing above the clock, or a rotation, never moves you off it.
   const homePage = $("p-home");
-  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")].filter((s) => !s.hidden);
-  let homeSection = 0, trackPause = 0;
+  // in screen order (sideways reorders them with CSS, so sort by position, not by the page source)
+  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")].filter((s) => !s.hidden).sort((x, y) => x.offsetTop - y.offsetTop);
+  let homeSec = null, trackPause = 0;   // null = the clock (the default screen)
   homePage.addEventListener("scroll", () => {
     if (Date.now() < trackPause) return;   // the browser re-snapping during a rotation
     const top = homePage.scrollTop + 40;
-    const secs = homeSections();
-    let i = 0;
-    secs.forEach((s, k) => { if (s.offsetTop <= top) i = k; });
-    homeSection = i;
+    let showing = null;
+    for (const s of homeSections()) if (s.offsetTop <= top) showing = s;
+    homeSec = showing;
   }, { passive: true });
 
   // Sideways phones: iOS reports the same safe margin on both sides, but the Dynamic Island / notch
@@ -657,8 +659,10 @@
   // Runs whenever the page area really changes size (rotation, address bar), after the browser has
   // laid out the new size, so the values are never the old orientation's.
   function restoreHome() {
-    const s = homeSections()[homeSection];
-    homePage.scrollTop = s ? s.offsetTop - (sideways.matches ? 0 : 8) : 0;
+    const clock = $("clockSlot");
+    const s = homeSec && !homeSec.hidden ? homeSec : clock;
+    trackPause = Math.max(trackPause, Date.now() + 250);
+    homePage.scrollTop = s === clock || sideways.matches ? s.offsetTop : s.offsetTop - 8;
   }
   function relayout() {
     trackPause = Date.now() + 500;

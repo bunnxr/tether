@@ -465,3 +465,104 @@ body{overflow:hidden}
   .clip{display:flex;flex-direction:column}
   .cliptext{flex:1;max-height:none}
 }
+
+/* sideways phones: Now playing sits above the clock (swipe down from the clock), the rest below */
+@media (orientation:landscape) and (max-height:500px){
+  #p-home{display:flex;flex-direction:column}
+  #p-home .clockslot,#p-home .sect{flex:none}
+  #mediaWrap{order:0}
+  #p-home .clockslot{order:1}
+  #launchWrap{order:2}
+  #powerWrap{order:3}
+  #alertsWrap{order:4}
+  #clipWrap{order:5}
+}
+
+/* ---------- phones held sideways: scale with the screen ----------
+   Sizes follow the viewport (vw = width, vh = height) instead of fixed pixels, so every iPhone
+   (SE to Pro Max) fills its own screen. The clamp() limits keep it sane at the extremes. */
+@media (orientation:landscape) and (max-height:500px){
+  .topline{min-height:clamp(26px,7vh,34px)}
+  .brand{font-size:clamp(10px,1.3vw,12px)}
+  .curpc{font-size:clamp(11px,1.5vw,14px);padding:clamp(4px,1.2vh,7px) clamp(10px,1.6vw,14px)}
+  .conn{font-size:clamp(10px,1.3vw,12px)}
+  #p-home .sect>h2{font-size:clamp(11px,1.6vw,15px);margin-bottom:clamp(6px,2.2vh,12px)}
+
+  /* clock screen: the clock takes the larger share of the width (width is what limits it) */
+  .clockslot .clockbox{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);column-gap:clamp(16px,3.5vw,40px)}
+  .clockslot .clock{font-size:clamp(84px,min(17.5vw,60vh),240px)}
+  .clockslot .minute{margin-top:clamp(10px,3.5vh,22px)}
+  .clockslot .date{margin-top:clamp(8px,2.5vh,16px);font-size:clamp(14px,2.3vw,22px)}
+  .clockslot .sr{flex:1 1 0;max-height:64px;grid-template-columns:clamp(40px,5.6vw,56px) clamp(72px,10vw,110px) minmax(0,1fr) clamp(80px,11vw,120px);gap:clamp(8px,1.2vw,14px)}
+  .clockslot .sk{font-size:clamp(10.5px,1.45vw,14px)}
+  .clockslot .sv{font-size:clamp(16px,2.6vw,26px)}
+  .clockslot .sv small,.clockslot .arr{font-size:clamp(11px,1.5vw,14px)}
+  .clockslot .sx{font-size:clamp(10.5px,1.4vw,13.5px)}
+  .clockslot .ss{height:clamp(20px,7vh,34px)}
+  .clockslot .ipv{font-size:clamp(13px,1.9vw,18px)}
+  .clockslot .ipr{grid-template-columns:clamp(40px,5.6vw,56px) minmax(0,1fr)}
+
+  /* Now playing */
+  .media{padding:clamp(14px,4vh,26px) clamp(16px,3vw,30px)}
+  .mhead{gap:clamp(12px,2.2vw,22px)}
+  .art{width:clamp(60px,20vh,112px);height:clamp(60px,20vh,112px);border-radius:clamp(12px,3vh,18px)}
+  .art svg{width:clamp(24px,7vh,40px);height:clamp(24px,7vh,40px)}
+  .mmeta .sub{font-size:clamp(10.5px,1.4vw,13px)}
+  .npt{font-size:clamp(19px,3.4vw,34px)} .npa{font-size:clamp(13px,2vw,20px)}
+  .prog{height:clamp(4px,1.2vh,6px);margin-top:clamp(10px,3.5vh,22px)}
+  .ptimes{font-size:clamp(10.5px,1.4vw,13px)}
+  .mctl{gap:clamp(24px,6vw,64px);margin-top:clamp(6px,2vh,14px)}
+  .mb{width:clamp(44px,13vh,64px);height:clamp(44px,13vh,64px)} .mb svg{width:clamp(20px,6vh,30px);height:clamp(20px,6vh,30px)}
+  .mb.play{width:clamp(60px,19vh,92px);height:clamp(60px,19vh,92px)} .mb.play svg{width:clamp(24px,8vh,38px);height:clamp(24px,8vh,38px)}
+  .vol{margin-top:clamp(10px,3vh,20px);padding-top:clamp(10px,3vh,18px)}
+  .vb{width:clamp(38px,11vh,54px);height:clamp(38px,11vh,54px)}
+  .vv{font-size:clamp(13px,1.9vw,18px);width:clamp(34px,5vw,48px)}
+
+  /* Launch / Power */
+  .act{padding:clamp(12px,3.5vh,22px) clamp(14px,2.2vw,24px);border-radius:clamp(14px,3.5vh,22px)}
+  .act .l{font-size:clamp(17px,3vw,30px)}
+  .act .st{font-size:clamp(9.5px,1.3vw,12px)}
+  .pgrid{gap:clamp(8px,1.4vw,14px)}
+  .pgrid .btn{font-size:clamp(16px,2.8vw,28px);border-radius:clamp(14px,3.5vh,22px)}
+  .pgrid .btn.cancel{font-size:clamp(12px,1.7vw,16px);min-height:clamp(38px,11vh,52px)}
+
+  /* Alerts / Clipboard */
+  .notif{padding:clamp(10px,3vh,18px) clamp(14px,2.2vw,22px)}
+  .notif .t{font-size:clamp(14px,2.2vw,20px)} .notif .b{font-size:clamp(13px,1.9vw,18px)} .nm{font-size:clamp(10.5px,1.4vw,13px)}
+  .cliptext{font-size:clamp(12.5px,1.9vw,17px)}
+  .clipbtns .btn{min-height:clamp(42px,12vh,58px);font-size:clamp(14px,2vw,18px)}
+}
+
+/* sideways clock screen: the clock block fills the whole screen so the stat rows spread top to bottom */
+@media (orientation:landscape) and (max-height:500px){
+  .clockslot .clockbox{height:100%}
+  .clockslot .sr{max-height:72px}
+}
+
+/* ---------- phones held upright: scale with the screen width ----------
+   Sizes follow vw, so a Pro Max (430 wide) gets a bigger version than an SE (375); clamp() keeps
+   the extremes sensible. */
+@media (orientation:portrait) and (max-width:699px){
+  .page{padding-left:clamp(14px,4.2vw,20px);padding-right:clamp(14px,4.2vw,20px)}
+  .side{padding-left:clamp(14px,4.2vw,20px);padding-right:clamp(14px,4.2vw,20px)}
+  .brand{font-size:clamp(11px,3vw,13px)} .curpc{font-size:clamp(12px,3.4vw,15px)} .conn{font-size:clamp(10.5px,2.9vw,12.5px)}
+  .clockslot .clock,.clock{font-size:clamp(96px,30vw,200px)}
+  .date{font-size:clamp(15px,4.5vw,20px)}
+  .sr{height:clamp(40px,11.8vw,56px);grid-template-columns:clamp(44px,12.5vw,58px) clamp(92px,27vw,128px) minmax(0,1fr) clamp(92px,28vw,140px);gap:clamp(8px,2.6vw,14px)}
+  .ipr{grid-template-columns:clamp(44px,12.5vw,58px) minmax(0,1fr)}
+  .sk{font-size:clamp(11px,3.2vw,14px)}
+  .sv{font-size:clamp(18px,5.6vw,26px)} .sv small,.arr{font-size:clamp(11.5px,3.3vw,15px)}
+  .sx{font-size:clamp(11px,3.3vw,15px)} .ss{height:clamp(24px,7.5vw,36px)} .ipv{font-size:clamp(14px,4.2vw,19px)}
+  h2{font-size:clamp(13px,3.8vw,16px)}
+  .act{height:clamp(88px,26vw,124px);padding:clamp(14px,4.2vw,20px)} .act .l{font-size:clamp(17px,5.2vw,25px)} .act .st{font-size:clamp(10px,2.9vw,12.5px)}
+  .pgrid .btn{min-height:clamp(58px,17vw,82px);font-size:clamp(16px,4.8vw,22px)}
+  .art{width:clamp(64px,19vw,96px);height:clamp(64px,19vw,96px)}
+  .npt{font-size:clamp(20px,6vw,29px)} .npa{font-size:clamp(14px,4.2vw,18px)} .mmeta .sub{font-size:clamp(11px,3.1vw,13px)}
+  .mb{width:clamp(50px,14.5vw,66px);height:clamp(50px,14.5vw,66px)} .mb.play{width:clamp(66px,19.5vw,90px);height:clamp(66px,19.5vw,90px)}
+  .vb{width:clamp(44px,12.5vw,56px);height:clamp(44px,12.5vw,56px)}
+  .tx b{font-size:clamp(16px,4.6vw,20px)} .tx small{font-size:clamp(12.5px,3.5vw,15px)}
+  .notif .t{font-size:clamp(16px,4.6vw,20px)} .notif .b{font-size:clamp(14.5px,4.1vw,18px)} .nm{font-size:clamp(11.5px,3.2vw,13.5px)}
+  .btn{font-size:clamp(15px,4.2vw,18px)} .seg button{font-size:clamp(13.5px,3.8vw,16px)}
+  .prow{font-size:clamp(14px,4vw,17px)}
+  .cliptext{font-size:clamp(13.5px,3.9vw,16px)}
+}
