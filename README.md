@@ -66,13 +66,17 @@ In PowerShell:
 irm <raw link> | iex
 ```
 
-The first time, it asks for the email of the person who will use this PC and saves it in `%LOCALAPPDATA%\Tether\config.json`. After that it starts without asking. To change the email:
+The first time, it asks for the email of the person who will use this PC and saves it in `%LOCALAPPDATA%\Tether\config.json`. After that it starts without asking.
+
+Options need the longer form:
 
 ```powershell
-& ([scriptblock]::Create((irm <raw link>))) -Reset
+& ([scriptblock]::Create((irm <raw link>))) -Reset        # ask for the email again
+& ([scriptblock]::Create((irm <raw link>))) -Power on     # allow lock / sleep / restart / shut down (remembered)
+& ([scriptblock]::Create((irm <raw link>))) -Power off
 ```
 
-`<raw link>` is the raw GitHub URL of `agent/agent.ps1`, https://raw.githubusercontent.com/bunnxr/tether/main/agent/agent.ps1, (or your shortener link that forwards to it). The script holds no secrets, so it can be public. It connects to `$Server` at the top (`wss://tether.bunnxr.com/ws/agent`). Leave the window open; Ctrl+C stops it. Works in Windows PowerShell 5.1 (built in) and PowerShell 7.
+`<raw link>` is the raw GitHub URL of `agent/agent.ps1`, https://raw.githubusercontent.com/bunnxr/tether/main/agent/agent.ps1, (or your shortener link that forwards to it). The script holds no secrets, so it can be public. It connects to `$Server` at the top (`wss://tether.bunnxr.com/ws/agent`). Leave the window open; Ctrl+C stops it. Use **Windows PowerShell 5.1** (the built-in blue one), where everything works. In PowerShell 7 the title and artist of what's playing can't be read; the media buttons still work through media keys.
 
 A local copy also works: `powershell -ExecutionPolicy Bypass -File .\agent\agent.ps1`.
 
@@ -84,13 +88,20 @@ Open the domain on your phone and log in through Access. Your PCs appear in the 
 
 Agents prove their owner only by email. Someone who knows your email could connect a junk "PC" to your list, but they can't log in to your panel, see your PCs or control them. Remove it if that happens.
 
+## What the panel shows and does
+
+- **Stats:** CPU, RAM and GPU load with live charts, GPU temperature and memory (NVIDIA cards, through `nvidia-smi`, which comes with the driver), network down/up speed, free space on every local disk, uptime, the Windows version and the PC's local IP address (tap it to copy).
+- **Now playing:** title, artist and app from the Windows media session, with previous / play-pause / next, the master volume slider, mute and microphone mute.
+- **Launch:** the buttons from `$Actions`.
+- **Power:** lock, sleep, restart, shut down and cancel. Off until the PC owner runs the agent with `-Power on`. Every action needs two taps; restart and shut down wait 30 seconds (`$ShutdownDelay`) so they can be cancelled from the panel or with `shutdown /a`.
+- **Clipboard:** the PC's clipboard text appears in the panel when it changes. **Sync clipboards** reads the phone's clipboard and compares both with what was last synced: if only the phone changed, its text goes to the PC; if only the PC changed, its text is copied to the phone; if both changed, it asks which to keep. **PC → phone** and **Phone → PC** copy one way. Browsers only let a page touch the phone's clipboard when you tap a button (and ask permission the first time), so the phone side can't sync on its own. Text only, up to 100,000 characters. Turn it off with `$ClipboardSync = $false` in the script.
+- **Theme:** Light, Dark or OLED (pure black) in Settings, saved on each device.
+
 ## Adding buttons
 
 Edit `$Actions` near the top of `agent/agent.ps1` and push it; each PC picks it up the next time it runs the command. Use either:
 - `open = "..."`: an app (`chrome.exe`), a folder, a file, a URL or an `ms-settings:` URI
 - `run = "program.exe"; args = "arguments"`: an exact command line
-
-Icons are written as Unicode code points (`icon = (Icon 0x1F4C1)`), so the file stays plain text and needs no special encoding.
 
 The page only sends the action **id**. Nothing the browser sends is run as a command.
 

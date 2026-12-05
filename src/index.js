@@ -108,7 +108,26 @@ export class Hub extends DurableObject {
           break;
         }
         case "stats":
-          this.broadcast({ type: "stats", pc, cpu: msg.cpu, ram: msg.ram, uptime: msg.uptime, procs: msg.procs });
+          this.broadcast({
+            type: "stats", pc, cpu: msg.cpu, ram: msg.ram, uptime: msg.uptime, procs: msg.procs,
+            net: msg.net && { down: num(msg.net.down), up: num(msg.net.up) },
+            gpu: msg.gpu && { name: str(msg.gpu.name, 80), load: num(msg.gpu.load), temp: num(msg.gpu.temp), memUsed: num(msg.gpu.memUsed), memTotal: num(msg.gpu.memTotal) },
+            disks: (Array.isArray(msg.disks) ? msg.disks : msg.disks ? [msg.disks] : []).slice(0, 26).map((d) => ({ name: str(d && d.name, 8), label: str(d && d.label, 40), used: num(d && d.used), total: num(d && d.total) })),
+          });
+          break;
+        case "media": {
+          const np = msg.np && typeof msg.np === "object" ? {
+            title: str(msg.np.title, 200), artist: str(msg.np.artist, 200), album: str(msg.np.album, 200), app: str(msg.np.app, 60),
+            playing: !!msg.np.playing, pos: num(msg.np.pos), dur: num(msg.np.dur),
+          } : null;
+          this.broadcast({ type: "media", pc, np, vol: msg.vol == null ? null : num(msg.vol), mute: msg.mute == null ? null : !!msg.mute, mic: msg.mic == null ? null : !!msg.mic });
+          break;
+        }
+        case "clip":
+          this.broadcast({ type: "clip", pc, text: str(msg.text, 100000), at: num(msg.at) });
+          break;
+        case "power":
+          this.broadcast({ type: "power", pc, pending: msg.pending && typeof msg.pending === "object" ? { kind: str(msg.pending.kind, 20), at: num(msg.pending.at) } : null });
           break;
         case "notif": {
           const n = {
@@ -134,7 +153,11 @@ export class Hub extends DurableObject {
       case "cmd": {
         const agents = this.ctx.getWebSockets("agent:" + msg.pc);
         if (!agents.length) { this.send(ws, { type: "result", pc: msg.pc, ok: false, msg: "PC is offline" }); return; }
-        const cmd = { type: "cmd", cmd: msg.cmd, id: msg.id, pid: msg.pid, name: msg.name };
+        // Only known fields are forwarded; the agent decides what each command may do.
+        const cmd = {
+          type: "cmd", cmd: str(msg.cmd, 20), id: str(msg.id, 40), pid: num(msg.pid), name: str(msg.name, 80),
+          action: str(msg.action, 20), value: num(msg.value), on: !!msg.on, text: str(msg.text, 100000),
+        };
         for (const a of agents) this.send(a, cmd);
         break;
       }
@@ -209,13 +232,17 @@ export class Hub extends DurableObject {
 // ---------- helpers ----------
 
 function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 
 function sanitizeInfo(info) {
   info = info && typeof info === "object" ? info : {};
-  const actions = Array.isArray(info.actions) ? info.actions.slice(0, 40).map((a) => ({
-    id: str(a && a.id, 40), label: str(a && a.label, 40), icon: str(a && a.icon, 8),
-  })).filter((a) => a.id) : [];
-  return { host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), actions };
+  const list = Array.isArray(info.actions) ? info.actions : info.actions ? [info.actions] : [];
+  const actions = list.slice(0, 40).map((a) => ({ id: str(a && a.id, 40), label: str(a && a.label, 40) })).filter((a) => a.id);
+  const caps = info.caps && typeof info.caps === "object" ? info.caps : {};
+  return {
+    host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), ip: str(info.ip, 45),
+    power: !!info.power, caps: { media: !!caps.media, audio: !!caps.audio, clip: !!caps.clip }, actions,
+  };
 }
 
 let jwks = { keys: null, at: 0 };

@@ -1,42 +1,48 @@
 #Requires -Version 5.1
 <#
   Tether agent (PowerShell, no installs, no admin needed)
-  Connects out to the Cloudflare Worker and:
-    - sends CPU / RAM / uptime / process list while a panel is open
-    - forwards Windows toast notifications
-    - runs the launch actions below and ends processes on request
+  Connects out to the Cloudflare Worker and, while a panel is open, sends:
+    - CPU / RAM / GPU / network / disks / uptime and the process list
+    - now playing, volume, mute and mic mute
+    - the PC's clipboard text when it changes
+  It always forwards Windows toast notifications, and on request it runs the launch actions below,
+  ends processes, controls media and volume, sets the clipboard and (only if enabled) power actions.
 
-  Run from the web:   irm <link to the raw file> | iex
-  Change the email:   & ([scriptblock]::Create((irm <link to the raw file>))) -Reset
-  Run a local copy:   powershell -ExecutionPolicy Bypass -File .\agent.ps1   (add -Reset to change the email)
+  Run from the web:     irm <link to the raw file> | iex
+  With options:         & ([scriptblock]::Create((irm <link to the raw file>))) -Power on
+  Run a local copy:     powershell -ExecutionPolicy Bypass -File .\agent.ps1 [-Reset] [-Power on|off]
+    -Reset              ask for the owner email again
+    -Power on|off       allow lock / sleep / restart / shut down from the panel (off by default; remembered)
   Stop: Ctrl+C
 
   On first run it asks for the email of the person who will use this PC. Only that email,
-  logged in through Cloudflare Access, sees and controls this PC. The email is saved in
+  logged in through Cloudflare Access, sees and controls this PC. Settings are saved in
   %LOCALAPPDATA%\Tether\config.json, next to the log.
+
+  "Now playing" needs Windows PowerShell 5.1 (the blue one). In PowerShell 7 the media buttons still
+  work through media keys, but the title and artist can't be read.
 #>
-param([switch]$Reset)
+param([switch]$Reset, [ValidateSet("on", "off")][string]$Power)
 
 & {
 # ======================= SETTINGS =======================
 $Server        = "wss://tether.bunnxr.com/ws/agent"
 $PcName        = $env:COMPUTERNAME
 $StatsInterval = 3      # seconds, only while a panel is open
+$MediaInterval = 2      # seconds, only while a panel is open
 $Notifications = $true
-
-# Icons are built from code points so the file has no emoji and survives any encoding.
-function Icon([int[]]$cp) { -join ($cp | ForEach-Object { [char]::ConvertFromUtf32($_) }) }
+$ClipboardSync = $true  # send the PC clipboard text to the panel while it's open, and accept text from it
+$ShutdownDelay = 30     # seconds before a restart / shut down, so it can still be cancelled
 
 # open = app / folder / file / URL / ms-settings: URI (Start-Process)
 # run + args = exact program and arguments
 $Actions = @(
-    @{ id = "explorer";  label = "Explorer";   icon = (Icon 0x1F4C1);         open = "explorer.exe" }
-    @{ id = "chrome";    label = "Chrome";     icon = (Icon 0x1F310);         open = "chrome.exe" }
-    @{ id = "calc";      label = "Calculator"; icon = (Icon 0x1F9EE);         open = "calc.exe" }
-    @{ id = "notepad";   label = "Notepad";    icon = (Icon 0x1F4DD);         open = "notepad.exe" }
-    @{ id = "downloads"; label = "Downloads";  icon = (Icon 0x2B07, 0xFE0F);  open = "$env:USERPROFILE\Downloads" }
-    @{ id = "settings";  label = "Settings";   icon = (Icon 0x2699, 0xFE0F);  open = "ms-settings:" }
-    @{ id = "lock";      label = "Lock PC";    icon = (Icon 0x1F512);         run = "rundll32.exe"; args = "user32.dll,LockWorkStation" }
+    @{ id = "explorer";  label = "Explorer";   open = "explorer.exe" }
+    @{ id = "chrome";    label = "Chrome";     open = "chrome.exe" }
+    @{ id = "calc";      label = "Calculator"; open = "calc.exe" }
+    @{ id = "notepad";   label = "Notepad";    open = "notepad.exe" }
+    @{ id = "downloads"; label = "Downloads";  open = "$env:USERPROFILE\Downloads" }
+    @{ id = "settings";  label = "Settings";   open = "ms-settings:" }
 )
 # ========================================================
 
@@ -55,25 +61,35 @@ function Log([string]$msg) {
     Write-Host $line
     try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 } catch {}
 }
+function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 
-# ---------------- owner email ----------------
-$Email = ""
-if (-not $Reset -and (Test-Path $ConfigFile)) {
-    try { $Email = [string](Get-Content $ConfigFile -Raw | ConvertFrom-Json).email } catch {}
+# ---------------- config: owner email + power permission ----------------
+$Config = [pscustomobject]@{ email = ""; power = $false }
+if (Test-Path $ConfigFile) {
+    try {
+        $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
+        if ($c.email) { $Config.email = [string]$c.email }
+        if ($null -ne $c.power) { $Config.power = [bool]$c.power }
+    } catch {}
 }
-if ($Email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+if ($Reset) { $Config.email = "" }
+$EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+if ($Config.email -notmatch $EmailRe) {
     Write-Host ""
     Write-Host "Who will use this PC from the panel?"
     Write-Host "Enter the email they log in with. Only that account will see and control this PC."
     do {
-        $Email = (Read-Host "Email").Trim()
-        if ($Email -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$') { Write-Host "That doesn't look like an email, try again." }
-    } until ($Email -match '^[^@\s]+@[^@\s]+\.[^@\s]+$')
-    [pscustomobject]@{ email = $Email } | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8
+        $e = (Read-Host "Email").Trim()
+        if ($e -notmatch $EmailRe) { Write-Host "That doesn't look like an email, try again." }
+    } until ($e -match $EmailRe)
+    $Config.email = $e
     Write-Host "Saved. To change it later, run the script with -Reset."
     Write-Host ""
 }
-$Email = $Email.ToLower()
+if ($Power) { $Config.power = ($Power -eq "on") }
+$Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8
+$Email = $Config.email.ToLower()
+$AllowPower = [bool]$Config.power
 
 # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -81,6 +97,84 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 # Processes the panel may never end (ProcessName, lowercase)
 $Protected = @("idle", "system", "registry", "memory compression", "smss", "csrss", "wininit", "winlogon",
     "services", "lsass", "svchost", "dwm", "fontdrvhost", "explorer", "sihost", "ctfmon", "powershell", "pwsh")
+
+# ---------------- native helpers: Core Audio volume, media keys, clipboard sequence ----------------
+$NativeReady = $false
+try {
+    if (-not ("Tether.Native" -as [type])) {
+        Add-Type -Language CSharp -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+namespace Tether {
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume {
+        int _RegisterControlChangeNotify(); int _UnregisterControlChangeNotify(); int _GetChannelCount(); int _SetMasterVolumeLevel();
+        int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+        int _GetMasterVolumeLevel();
+        int GetMasterVolumeLevelScalar(out float level);
+        int _SetChannelVolumeLevel(); int _SetChannelVolumeLevelScalar(); int _GetChannelVolumeLevel(); int _GetChannelVolumeLevelScalar();
+        int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice { int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface); }
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator { int _EnumAudioEndpoints(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device); }
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+
+    public static class Native {
+        // flow 0 = speakers (render), 1 = microphone (capture)
+        static IAudioEndpointVolume Endpoint(int flow) {
+            var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            IMMDevice dev;
+            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(flow, flow == 0 ? 1 : 0, out dev));
+            Guid iid = typeof(IAudioEndpointVolume).GUID;
+            object o;
+            Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
+            return (IAudioEndpointVolume)o;
+        }
+        public static int GetVolume() { float v; Marshal.ThrowExceptionForHR(Endpoint(0).GetMasterVolumeLevelScalar(out v)); return (int)Math.Round(v * 100); }
+        public static void SetVolume(int pct) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(0).SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, pct)) / 100f, ref g)); }
+        public static bool GetMute(int flow) { bool m; Marshal.ThrowExceptionForHR(Endpoint(flow).GetMute(out m)); return m; }
+        public static void SetMute(int flow, bool m) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(flow).SetMute(m, ref g)); }
+
+        [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        // VK_MEDIA_NEXT_TRACK 0xB0, VK_MEDIA_PREV_TRACK 0xB1, VK_MEDIA_PLAY_PAUSE 0xB3
+        public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
+    }
+}
+"@
+    }
+    $NativeReady = $true
+} catch {
+    Log "Volume / media keys unavailable: $($_.Exception.Message)"
+}
+
+# ---------------- now playing (Windows media session, WinRT; Windows PowerShell 5.1 only) ----------------
+$MediaReady = $false
+try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $script:AsTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+    $script:MediaMgr = $null
+    $MediaReady = $true
+} catch {
+    Log "Now playing unavailable in this PowerShell (media buttons still work): $($_.Exception.Message)"
+}
+function Wait-WinRt($op, [type]$resultType) {
+    $task = $script:AsTask.MakeGenericMethod($resultType).Invoke($null, @($op))
+    if (-not $task.Wait(3000)) { throw "WinRT call timed out" }
+    $task.Result
+}
+function Get-MediaSession {
+    if (-not $MediaReady) { return $null }
+    if (-not $script:MediaMgr) {
+        $script:MediaMgr = Wait-WinRt ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+    }
+    $script:MediaMgr.GetCurrentSession()
+}
 
 # ---------------- notification database reader (uses Windows' built-in winsqlite3.dll) ----------------
 $WpnPath = Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications\wpndatabase.db"
@@ -211,6 +305,28 @@ function Read-Notifications {
 $OsCaption = "Windows"
 try { $OsCaption = (Get-CimInstance Win32_OperatingSystem).Caption } catch {}
 
+# IPv4 address of the adapter that holds the default route (the one the PC uses to reach the internet)
+function Get-LocalIp {
+    try {
+        $r = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
+        $ip = Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop |
+            Where-Object { $_.IPAddress -notlike "169.254.*" } | Select-Object -First 1 -ExpandProperty IPAddress
+        if ($ip) { return [string]$ip }
+    } catch {}
+    try {
+        return [string]([Net.Dns]::GetHostAddresses($env:COMPUTERNAME) |
+            Where-Object { $_.AddressFamily -eq "InterNetwork" -and -not $_.ToString().StartsWith("169.254") } | Select-Object -First 1)
+    } catch { return "" }
+}
+
+# nvidia-smi ships with the NVIDIA driver; other GPUs simply report nothing.
+$NvSmi = $null
+foreach ($p in @("nvidia-smi.exe", "$env:SystemRoot\System32\nvidia-smi.exe", "$env:ProgramFiles\NVIDIA Corporation\NVSMI\nvidia-smi.exe")) {
+    $cmd = Get-Command $p -ErrorAction SilentlyContinue
+    if ($cmd) { $NvSmi = $cmd.Source; break }
+}
+if ($NvSmi) { Log "GPU stats from $NvSmi" }
+
 function Get-Hello {
     [pscustomobject]@{
         type = "hello"
@@ -218,14 +334,37 @@ function Get-Hello {
             host    = $env:COMPUTERNAME
             os      = $OsCaption
             user    = $env:USERNAME
-            actions = @($Actions | ForEach-Object { [pscustomobject]@{ id = $_.id; label = $_.label; icon = $_.icon } })
+            ip      = Get-LocalIp
+            power   = $AllowPower
+            caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady) }
+            actions = @($Actions | ForEach-Object { [pscustomobject]@{ id = $_.id; label = $_.label } })
         }
     }
 }
 
 $script:CpuPrev = @{}
 $script:LastSample = $null
+$script:NetPrev = $null
 $NCpu = [Environment]::ProcessorCount
+
+function Get-NetBytes {
+    $rx = [long]0; $tx = [long]0
+    foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($n.OperationalStatus -ne "Up" -or $n.NetworkInterfaceType -eq "Loopback" -or $n.NetworkInterfaceType -eq "Tunnel") { continue }
+        try { $s = $n.GetIPStatistics(); $rx += $s.BytesReceived; $tx += $s.BytesSent } catch {}
+    }
+    @($rx, $tx)
+}
+
+function Get-Gpu {
+    if (-not $NvSmi) { return $null }
+    try {
+        $line = & $NvSmi --query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
+        if (-not $line) { return $null }
+        $f = $line -split ",\s*"
+        [pscustomobject]@{ name = $f[0]; load = [double]$f[1]; temp = [double]$f[2]; memUsed = [double]$f[3]; memTotal = [double]$f[4] }
+    } catch { return $null }
+}
 
 function Get-Stats {
     $now = [DateTime]::UtcNow
@@ -261,13 +400,155 @@ function Get-Stats {
     $freeGB  = $os.FreePhysicalMemory / 1MB
     $usedGB  = $totalGB - $freeGB
 
+    # network speed: bytes since the last sample
+    $net = $null
+    $nb = Get-NetBytes
+    if ($script:NetPrev -and $elapsed -gt 0) {
+        $net = [pscustomobject]@{
+            down = [math]::Max(0, [math]::Round(($nb[0] - $script:NetPrev[0]) / $elapsed))
+            up   = [math]::Max(0, [math]::Round(($nb[1] - $script:NetPrev[1]) / $elapsed))
+        }
+    }
+    $script:NetPrev = $nb
+
+    $disks = @()
+    try {
+        $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object { $_.Size -gt 0 } | ForEach-Object {
+            [pscustomobject]@{ name = $_.DeviceID; label = [string]$_.VolumeName; used = [math]::Round(($_.Size - $_.FreeSpace) / 1GB, 1); total = [math]::Round($_.Size / 1GB, 1) }
+        })
+    } catch {}
+
     [pscustomobject]@{
         type   = "stats"
         cpu    = [math]::Min(100, $cpu)
         ram    = [pscustomobject]@{ percent = [math]::Round($usedGB / $totalGB * 100, 1); used = [math]::Round($usedGB, 2); total = [math]::Round($totalGB, 2) }
         uptime = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+        net    = $net
+        gpu    = Get-Gpu
+        disks  = $disks
         procs  = @($procs)
     }
+}
+
+# ---------------- media and volume ----------------
+function Get-MediaState {
+    $np = $null
+    if ($MediaReady) {
+        try {
+            $s = Get-MediaSession
+            if ($s) {
+                $p  = Wait-WinRt ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+                $pb = $s.GetPlaybackInfo()
+                $tl = $s.GetTimelineProperties()
+                $playing = ($pb.PlaybackStatus.ToString() -eq "Playing")
+                $dur = ($tl.EndTime - $tl.StartTime).TotalSeconds
+                $pos = $tl.Position.TotalSeconds
+                if ($playing -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds }
+                if ($dur -gt 0) { $pos = [math]::Min([math]::Max(0, $pos), $dur) } else { $pos = 0; $dur = 0 }
+                if ($p.Title -or $p.Artist) {
+                    $np = [pscustomobject]@{
+                        title = [string]$p.Title; artist = [string]$p.Artist; album = [string]$p.AlbumTitle
+                        app = Get-AppName ($s.SourceAppUserModelId -replace '\.exe$', '')
+                        playing = $playing; pos = [math]::Round($pos, 1); dur = [math]::Round($dur, 1)
+                    }
+                }
+            }
+        } catch { $script:MediaMgr = $null }
+    }
+    $vol = $null; $mute = $null; $mic = $null
+    if ($NativeReady) {
+        try { $vol = [Tether.Native]::GetVolume(); $mute = [Tether.Native]::GetMute(0) } catch {}
+        try { $mic = [Tether.Native]::GetMute(1) } catch {}
+    }
+    [pscustomobject]@{ type = "media"; np = $np; vol = $vol; mute = $mute; mic = $mic }
+}
+
+function Invoke-Media([string]$action) {
+    if ($MediaReady) {
+        try {
+            $s = Get-MediaSession
+            if ($s) {
+                $op = switch ($action) { "toggle" { $s.TryTogglePlayPauseAsync() } "next" { $s.TrySkipNextAsync() } "prev" { $s.TrySkipPreviousAsync() } }
+                if ($op -and (Wait-WinRt $op ([bool]))) { return @($true, "") }
+            }
+        } catch { $script:MediaMgr = $null }
+    }
+    # fall back to the keyboard media keys (works in any PowerShell and with most players)
+    if ($NativeReady) {
+        $vk = switch ($action) { "toggle" { 0xB3 } "next" { 0xB0 } "prev" { 0xB1 } default { 0 } }
+        if ($vk) { [Tether.Native]::MediaKey([byte]$vk); return @($true, "") }
+    }
+    return @($false, "Media controls aren't available on this PC")
+}
+
+function Invoke-Audio([string]$what, $value) {
+    if (-not $NativeReady) { return @($false, "Volume control isn't available on this PC") }
+    try {
+        switch ($what) {
+            "volume"  { [Tether.Native]::SetVolume([int]$value); if ([int]$value -gt 0 -and [Tether.Native]::GetMute(0)) { [Tether.Native]::SetMute(0, $false) } }
+            "mute"    { [Tether.Native]::SetMute(0, [bool]$value) }
+            "micmute" { [Tether.Native]::SetMute(1, [bool]$value) }
+        }
+        return @($true, "")
+    } catch { return @($false, "Audio: $($_.Exception.Message)") }
+}
+
+# ---------------- clipboard ----------------
+$ClipMax = 100000
+function Get-ClipText {
+    try { $t = Get-Clipboard -Raw -ErrorAction Stop } catch { return $script:ClipText }
+    if ($null -eq $t) { return "" }
+    $t = [string]$t
+    if ($t.Length -gt $ClipMax) { $t = $t.Substring(0, $ClipMax) }
+    return $t
+}
+$script:ClipText = ""; $script:ClipAt = 0; $script:ClipSeq = 0; $script:ClipDirty = $false
+if ($ClipboardSync -and $NativeReady) {
+    $script:ClipSeq = [Tether.Native]::GetClipboardSequenceNumber()
+    $script:ClipText = Get-ClipText
+    $script:ClipAt = NowMs
+}
+function Update-Clip {
+    if (-not ($ClipboardSync -and $NativeReady)) { return }
+    $seq = [Tether.Native]::GetClipboardSequenceNumber()
+    if ($seq -eq $script:ClipSeq) { return }
+    $script:ClipSeq = $seq
+    $t = Get-ClipText
+    if ($t -cne $script:ClipText) { $script:ClipText = $t; $script:ClipAt = NowMs; $script:ClipDirty = $true }
+}
+function Set-ClipText([string]$text) {
+    if (-not $ClipboardSync) { return @($false, "Clipboard sync is off on this PC") }
+    try {
+        if ($text.Length -gt $ClipMax) { $text = $text.Substring(0, $ClipMax) }
+        Set-Clipboard -Value $text
+        return @($true, "Copied to the PC clipboard")
+    } catch { return @($false, "Clipboard: $($_.Exception.Message)") }
+}
+
+# ---------------- power (only when enabled with -Power on) ----------------
+$script:PowerPending = $null   # @{ kind; at } while a restart / shut down is counting down
+function Invoke-Power([string]$action) {
+    if ($action -eq "cancel") {
+        & shutdown.exe /a 2>$null | Out-Null
+        $had = $LASTEXITCODE -eq 0
+        $script:PowerPending = $null; $script:PowerDirty = $true
+        return @($true, $(if ($had) { "Shut down cancelled" } else { "Nothing to cancel" }), $null)
+    }
+    if (-not $AllowPower) { return @($false, "Power controls are off on this PC (run the agent with -Power on)", $null) }
+    switch ($action) {
+        "lock"  { return @($true, "Locked", { rundll32.exe user32.dll,LockWorkStation }) }
+        "sleep" { return @($true, "Going to sleep", { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false) }) }
+        { $_ -in "restart", "shutdown" } {
+            $flag = if ($action -eq "restart") { "/r" } else { "/s" }
+            & shutdown.exe $flag /t $ShutdownDelay /c "Requested from Tether" 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { return @($false, "Windows refused (another shut down may already be pending)", $null) }
+            $script:PowerPending = [pscustomobject]@{ kind = $action; at = (NowMs) + $ShutdownDelay * 1000 }
+            $script:PowerDirty = $true
+            $verb = if ($action -eq "restart") { "Restarting" } else { "Shutting down" }
+            return @($true, "$verb in $ShutdownDelay seconds", $null)
+        }
+    }
+    return @($false, "Unknown power action", $null)
 }
 
 # ---------------- commands ----------------
@@ -312,21 +593,36 @@ function Send-Json($ws, $obj) {
     }
 }
 
+function Request-MediaUpdate([int]$ms = 350) { $script:MediaDue = (Get-Date).AddMilliseconds($ms); $script:MediaForce = $true }
+
 function Handle-Message($ws, [string]$text) {
     if ($text -eq "pong") { return }
     try { $m = $text | ConvertFrom-Json } catch { return }
     switch ($m.type) {
         "watch" {
             $script:Watching = [bool]$m.on
+            if ($script:Watching) { Request-MediaUpdate 0; $script:ClipDirty = $true; $script:PowerDirty = $true }
             Log ("Panel " + $(if ($script:Watching) { "open: streaming stats" } else { "closed: stats paused" }))
         }
         "refresh" { Send-Json $ws (Get-Hello) }
         "cmd" {
-            if ($m.cmd -eq "launch") { $res = Invoke-Launch $m.id }
-            elseif ($m.cmd -eq "kill") { $res = Invoke-Kill $m.pid $m.name }
-            else { $res = @($false, "Unknown command") }
-            Log "cmd $($m.cmd) $($m.id)$($m.pid) -> $($res[1])"
-            Send-Json $ws ([pscustomobject]@{ type = "result"; ok = $res[0]; msg = $res[1] })
+            $res = $null; $after = $null; $quiet = $false
+            switch ($m.cmd) {
+                "launch"   { $res = Invoke-Launch $m.id }
+                "kill"     { $res = Invoke-Kill $m.pid $m.name }
+                "media"    { $res = Invoke-Media ([string]$m.action); $quiet = $res[0]; Request-MediaUpdate 450 }
+                "volume"   { $res = Invoke-Audio "volume" $m.value; $quiet = $res[0]; Request-MediaUpdate 150 }
+                "mute"     { $res = Invoke-Audio "mute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
+                "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
+                "clip-set" { $res = Set-ClipText ([string]$m.text) }
+                "power"    { $r = Invoke-Power ([string]$m.action); $res = @($r[0], $r[1]); $after = $r[2] }
+                default    { $res = @($false, "Unknown command") }
+            }
+            if (-not $quiet) {
+                Log "cmd $($m.cmd) $($m.id)$($m.pid)$($m.action) -> $($res[1])"
+                Send-Json $ws ([pscustomobject]@{ type = "result"; ok = $res[0]; msg = $res[1] })
+            }
+            if ($after) { Start-Sleep -Milliseconds 300; & $after }
         }
     }
 }
@@ -339,11 +635,14 @@ function Start-Session($ws) {
     $recv = $null
     $nextStats = [DateTime]::MinValue
     $nextNotif = [DateTime]::MinValue
-    $nextPing = (Get-Date).AddSeconds(30)
+    $nextClip  = [DateTime]::MinValue
+    $nextPing  = (Get-Date).AddSeconds(30)
+    $script:MediaDue = [DateTime]::MinValue; $script:MediaForce = $true
+    $lastMediaKey = ""; $lastMediaSent = [DateTime]::MinValue
 
     while ($ws.State -eq [Net.WebSockets.WebSocketState]::Open) {
         if (-not $recv) { $recv = $ws.ReceiveAsync($seg, [Threading.CancellationToken]::None) }
-        if ($recv.Wait(250)) {
+        if ($recv.Wait(200)) {
             $r = $recv.Result
             $recv = $null
             if ($r.MessageType -eq [Net.WebSockets.WebSocketMessageType]::Close) { Log "Server closed the connection"; break }
@@ -359,6 +658,30 @@ function Start-Session($ws) {
         if ($script:Watching -and $now -ge $nextStats) {
             Send-Json $ws (Get-Stats)
             $nextStats = $now.AddSeconds($StatsInterval)
+        }
+        # media: send when something other than the position changes, or every 10 s to resync the position
+        if ($script:Watching -and $now -ge $script:MediaDue) {
+            $st = Get-MediaState
+            $key = ($st | Select-Object np, vol, mute, mic | ConvertTo-Json -Depth 4 -Compress) -replace '"pos":[0-9.]+,?', ''
+            if ($script:MediaForce -or $key -cne $lastMediaKey -or ($now - $lastMediaSent).TotalSeconds -ge 10) {
+                Send-Json $ws $st
+                $lastMediaKey = $key; $lastMediaSent = $now
+            }
+            $script:MediaForce = $false
+            $script:MediaDue = $now.AddSeconds($MediaInterval)
+        }
+        if ($now -ge $nextClip) {
+            Update-Clip
+            if ($script:Watching -and $script:ClipDirty -and $ClipboardSync -and $NativeReady) {
+                Send-Json $ws ([pscustomobject]@{ type = "clip"; text = $script:ClipText; at = $script:ClipAt })
+                $script:ClipDirty = $false
+            }
+            $nextClip = $now.AddSeconds(1)
+        }
+        if ($script:PowerPending -and (NowMs) -gt $script:PowerPending.at + 60000) { $script:PowerPending = $null; $script:PowerDirty = $true }
+        if ($script:Watching -and $script:PowerDirty) {
+            Send-Json $ws ([pscustomobject]@{ type = "power"; pending = $script:PowerPending })
+            $script:PowerDirty = $false
         }
         if ($NotifReady -and $now -ge $nextNotif) {
             foreach ($n in Read-Notifications) {
@@ -377,6 +700,7 @@ function Start-Session($ws) {
 # ---------------- main loop ----------------
 $backoff = 1
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
+Log ("Power controls " + $(if ($AllowPower) { "ON" } else { "off (enable with -Power on)" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
 while ($true) {
     $script:Watching = $false
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
@@ -395,6 +719,7 @@ while ($true) {
         while ($e.InnerException) { $e = $e.InnerException; $msg += " | " + $e.Message }
         Log "Connection lost: $msg"
         if ($msg -match "'401'") { Log "$Email isn't registered in the Worker. Add it as a *_TOKEN secret, or run with -Reset to use another email." }
+        if ($msg -match "'403'") { Log "This PC was removed in the panel. Allow it again under Settings > Removed PCs." }
     } finally {
         try { $ws.Dispose() } catch {}
     }
