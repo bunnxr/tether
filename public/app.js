@@ -618,8 +618,8 @@
     if (p) setPage(p);
   }, { passive: true });
 
-  // the clock + stats sit in the sidebar on wide screens and at the top of Home on phones
-  const wide = matchMedia("(orientation: landscape) and (min-width: 600px)");
+  // the clock + stats sit in the sidebar on tablets (wide and tall) and at the top of Home on phones
+  const wide = matchMedia("(orientation: landscape) and (min-width: 600px) and (min-height: 501px)");
   function placeClock() {
     const box = document.querySelector(".clockbox");
     const target = wide.matches ? $("sideClock") : $("clockSlot");
@@ -627,7 +627,10 @@
   }
   wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
   placeClock();
-  addEventListener("resize", () => { pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth; });
+  // one screen's height, for the full-screen sections on sideways phones
+  const setPageH = () => document.documentElement.style.setProperty("--pageh", pager.clientHeight + "px");
+  setPageH();
+  addEventListener("resize", () => { setPageH(); pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth; });
 
   // ---------- segmented controls with a sliding pill ----------
   function paintSeg(seg, value) {

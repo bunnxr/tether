@@ -270,7 +270,7 @@ input::placeholder{color:var(--ph)}
 }
 
 /* ---------- landscape: sidebar ---------- */
-@media (orientation:landscape) and (min-width:600px){
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px){
   .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 30px;max-width:1500px;padding:0 max(22px,env(safe-area-inset-right)) 0 0}
   .side{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;gap:14px;
     padding:max(16px,env(safe-area-inset-top)) 22px max(16px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));border-right:1px solid var(--border)}
@@ -284,29 +284,10 @@ input::placeholder{color:var(--ph)}
   #rmPc:not(.armed){padding:0 14px}
   #toasts{bottom:max(20px,env(safe-area-inset-bottom));left:calc(var(--side) + (100vw - var(--side)) / 2)}
 }
-@media (orientation:landscape) and (min-width:600px) and (min-height:640px){
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px) and (min-height:640px){
   nav{grid-template-columns:1fr;gap:2px}
   nav button{flex-direction:row;justify-content:flex-start;gap:12px;height:46px;padding:0 14px;font-size:14px;border-radius:14px}
   .badge{position:static;margin-left:auto;box-shadow:none}
-}
-@media (orientation:landscape) and (max-height:480px){
-  .side{gap:10px}
-  .minute{margin-top:12px}
-  .date{margin-top:8px;font-size:13px}
-  .pcsel select{padding-top:9px;padding-bottom:9px}
-  .pcpick .btn{min-height:40px}
-  nav{padding:4px;border-radius:16px}
-  nav button{height:44px;font-size:10px;border-radius:12px}
-  nav button .i{width:18px;height:18px}
-  .clock{font-size:clamp(52px,min(10vw,21vh),110px)}
-  .clockbox{padding-bottom:0}
-  :root{--side:clamp(320px,46vw,440px)}
-  .strips{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;margin-top:10px}
-  .sr{grid-template-columns:38px auto minmax(0,1fr);gap:7px;height:26px}
-  .sr .sx{display:none}
-  .sv{font-size:13px}
-  .ipr{grid-template-columns:38px minmax(0,1fr)}
-  .ipv{font-size:11px}
 }
 @media (orientation:portrait) and (min-width:700px){
   .shell{padding-left:32px;padding-right:32px}
@@ -337,7 +318,7 @@ input::placeholder{color:var(--ph)}
 .acts .empty{background:var(--surface)}
 .pcsel:focus-within,.search:focus-within{border-color:transparent;box-shadow:0 0 0 2px var(--acc-text)}
 [data-theme=light] .card,[data-theme=light] .act,[data-theme=light] .pcsel{box-shadow:0 1px 2px rgba(16,20,40,.05),0 4px 16px rgba(16,20,40,.04)}
-@media (orientation:landscape) and (min-width:600px){ nav{background:var(--surface)} }
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px){ nav{background:var(--surface)} }
 
 /* ---------- swipeable pages ----------
    Home, Alerts, Processes, Settings sit side by side in #pager and snap one screen at a time; each
@@ -372,7 +353,7 @@ body{overflow:hidden}
 .pctag{font:600 10.5px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--acc-text)}
 
 /* landscape: sidebar (top bar, clock, stats, menu) + swipeable content */
-@media (orientation:landscape) and (min-width:600px){
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px){
   .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0;height:100vh;height:100dvh}
   .side{position:static;height:100vh;height:100dvh;overflow-y:auto;gap:14px;padding:max(16px,env(safe-area-inset-top)) 22px max(16px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left))}
   .curpc{max-width:none}
@@ -412,4 +393,37 @@ body{overflow:hidden}
 @media (orientation:portrait) and (max-width:380px){
   .sr{grid-template-columns:44px 96px minmax(0,1fr) 100px;gap:9px}
   .sv{font-size:18px}
+}
+
+/* ---------- phones: no tab bar, swipe between pages ---------- */
+@media (orientation:portrait) and (max-width:699px),(orientation:landscape) and (max-height:500px){
+  :root{--navh:0px}
+  nav{display:none}
+  .page{padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+}
+
+/* ---------- phones held sideways: every Home section is a full screen ----------
+   No sidebar. The top bar stays; Home scrolls vertically and snaps one section per screen:
+   clock + stats, Launch, Power, Now playing, Latest alerts, Clipboard. Side padding is only the
+   safe area iOS reports (the Dynamic Island side) plus a small gap. */
+@media (orientation:landscape) and (max-height:500px){
+  .side{padding:max(6px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 2px max(12px,env(safe-area-inset-left))}
+  .topline{min-height:30px}
+  .curpc{max-width:40vw}
+  .page{padding:0 max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));scroll-snap-type:y mandatory}
+  .page>h2:first-child,.page>.head:first-child{margin-top:10px}
+  #p-home .home{display:block;margin:0}
+  .clockslot,#p-home .sect{min-height:var(--pageh,100%);scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;padding:6px 0 10px}
+  #p-home .sect>h2{margin-top:0}
+  /* clock on the left, stats on the right */
+  .clockslot .clockbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:1fr auto auto auto 1fr;grid-template-areas:". strips" "clock strips" "minute strips" "date strips" ". strips";column-gap:clamp(18px,4vw,40px);align-content:center;padding:0;margin:0}
+  .clockslot .clock{grid-area:clock;font-size:clamp(72px,min(15vw,34vh),170px)}
+  .clockslot .minute{grid-area:minute;margin-top:16px}
+  .clockslot .date{grid-area:date}
+  .clockslot .strips{grid-area:strips;align-self:center;margin-top:0}
+  .sr{height:36px}
+  .acts{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .pgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .pgrid .btn.cancel{grid-column:1/-1}
+  #toasts{bottom:max(14px,env(safe-area-inset-bottom))}
 }
