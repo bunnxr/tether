@@ -54,7 +54,7 @@ button{cursor:pointer}
 @keyframes pulse{50%{box-shadow:0 0 0 5px color-mix(in srgb,var(--ok) 4%,transparent)}}
 
 /* ---------- clock ---------- */
-.clockbox{padding:6px 0 0}
+.clockbox{padding:0;margin-top:-4px}
 .clock{display:flex;align-items:flex-start;font:200 clamp(92px,28vw,210px)/.86 var(--sans);letter-spacing:-.055em;font-feature-settings:"tnum" 1;white-space:nowrap;user-select:none}
 .hm{display:inline-flex;align-items:flex-start}
 .slot{display:inline-grid;justify-items:center}
@@ -123,40 +123,29 @@ h2{margin:30px 2px 12px;font:600 13px/1.2 var(--sans);letter-spacing:.06em;text-
 .sub{min-width:0;font:400 11px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 
-/* ---------- stats with live charts ---------- */
-.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:20px}
-.stat{position:relative;display:flex;flex-direction:column;min-width:0;padding:16px 16px 0;overflow:hidden;--c:var(--cpu)}
-.stat.ram{--c:var(--ram)}
-.stat.gpu{--c:var(--gpu)}
-.stat.net{--c:var(--down)}
-.stat.hot{--c:var(--bad)}
-.stat.wide{grid-column:1/-1}
-.v{margin-top:10px;font:300 clamp(38px,11vw,54px)/1 var(--sans);letter-spacing:-.035em;font-feature-settings:"tnum" 1;white-space:nowrap;transition:color .4s}
-.stat.hot .v{color:var(--bad)}
-.v small{margin-left:2px;font-size:.42em;font-weight:400;letter-spacing:0;color:var(--mute)}
-.vs{margin-top:5px;min-height:1.4em}
-.spark{display:block;width:calc(100% + 32px);height:78px;margin:12px -16px 0}
-.rates{display:flex;flex-direction:column;gap:2px;margin-top:10px;font:300 22px/1.15 var(--sans);letter-spacing:-.02em;font-feature-settings:"tnum" 1;white-space:nowrap}
-.rates span{display:flex;align-items:baseline;gap:8px}
-.rates i{flex:none;width:44px;font:600 10.5px var(--sans);font-style:normal;letter-spacing:.06em;color:var(--mute)}
-.rates .dn i{color:var(--down)} .rates .upr i{color:var(--up)}
-.chip{display:inline-flex;align-items:center;padding:2px 7px;border-radius:7px;background:var(--surface2);font:500 11px var(--mono);color:var(--mute)}
-.chip.hot{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
-.disks{grid-column:1/-1;padding:14px 16px}
-.disk{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0}
-.disk+.disk{border-top:1px solid var(--hair)}
-.disk b{font:600 15px var(--sans)}
-.disk .dl{font:400 12px var(--sans);color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.disk .ds{font:400 11px var(--mono);color:var(--dim);text-align:right;white-space:nowrap}
-.disk .dbar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--track);overflow:hidden}
-.disk .dbar i{display:block;height:100%;border-radius:3px;background:var(--acc-text);transition:width .6s var(--ease)}
-.disk .dbar i.hot{background:var(--bad)}
-.up{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 18px}
-.up .uv{margin-top:6px;font:300 28px/1 var(--sans);letter-spacing:-.02em;font-feature-settings:"tnum" 1}
-.up .ui{text-align:right;min-width:0}
-.up .ui div{font:500 13px var(--sans);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.up .ui small{display:block;margin-top:3px;font:400 11px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.up .ui .ip{color:var(--acc-text);cursor:copy}
+/* ---------- stat rows under the clock ---------- */
+.strips{margin-top:16px;border-top:1px solid var(--hair)}
+.sr{display:grid;grid-template-columns:40px 92px minmax(0,1fr) 104px;align-items:center;gap:12px;height:34px;border-bottom:1px solid var(--hair);--c:var(--cpu)}
+.sr.ram{--c:var(--ram)} .sr.gpu{--c:var(--gpu)} .sr.net{--c:var(--down)}
+.sr.hot{--c:var(--bad)}
+.sk{display:flex;align-items:center;gap:6px;font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.sk::before{content:"";flex:none;width:5px;height:5px;border-radius:2px;background:var(--c);transition:background .4s}
+.sv{display:flex;align-items:baseline;gap:1px;font:400 16px/1 var(--sans);font-feature-settings:"tnum" 1;white-space:nowrap;color:var(--ink);transition:color .4s}
+.sv b{font-weight:400}
+.sv small{font-size:11px;color:var(--mute)}
+.sr.hot .sv{color:var(--bad)}
+.arr{font-style:normal;font-size:11px;margin-right:4px}
+.arr.dn{color:var(--down)} .arr.upa{color:var(--up)}
+.ss{display:block;width:100%;height:22px;min-width:0}
+.sx{font:400 11px var(--mono);color:var(--dim);white-space:nowrap;text-align:right;overflow:hidden;text-overflow:ellipsis}
+.sx.hotc{color:var(--bad)}
+.ipr{grid-template-columns:40px minmax(0,1fr)}
+.ipv{justify-self:start;padding:2px 0;border:0;background:none;font:500 13px var(--mono);color:var(--acc-text);cursor:copy}
+.dlines .sr{--c:var(--acc-text)}
+.dbar{height:4px;border-radius:2px;background:var(--track);overflow:hidden}
+.dbar i{display:block;height:100%;border-radius:2px;background:var(--acc-text);transition:width .6s var(--ease)}
+.dbar i.hot{background:var(--bad)}
+.strips.off .ss,.strips.off .dbar{opacity:.35}
 
 /* ---------- now playing + volume ---------- */
 .media{padding:16px 18px 18px;--c:var(--acc-text)}
@@ -275,7 +264,6 @@ input::placeholder{color:var(--ph)}
 /* ---------- wide content area: Home in two columns ---------- */
 @container (min-width:720px){
   .home{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:0 26px;align-items:start;margin-top:20px}
-  .home .stats{margin-top:0}
   .home .col2>h2:first-child{margin-top:0}
 }
 
@@ -284,11 +272,11 @@ input::placeholder{color:var(--ph)}
   .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 30px;max-width:1500px;padding:0 max(22px,env(safe-area-inset-right)) 0 0}
   .side{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;gap:14px;
     padding:max(16px,env(safe-area-inset-top)) 22px max(16px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left));border-right:1px solid var(--border)}
-  body:not([data-page=home]) .clockbox,.clockbox{display:flex;flex:1;flex-direction:column;justify-content:center;padding:0}
+  body:not([data-page=home]) .clockbox,.clockbox{display:flex;flex:1;flex-direction:column;justify-content:center;padding:0 0 4vh;margin:0}
   .clock{font-size:clamp(60px,min(10.5vw,27vh),160px)}
   main{margin:0;padding:max(20px,env(safe-area-inset-top)) 0 max(26px,env(safe-area-inset-bottom))}
   main .page>h2:first-child,main .page>.head:first-child{margin-top:0}
-  .home,.home .stats{margin-top:0}
+  .home{margin-top:0}
   nav{position:static;transform:none;width:auto;box-shadow:none;background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}
   #rmPc:not(.armed) span{display:none}
   #rmPc:not(.armed){padding:0 14px}
@@ -308,14 +296,20 @@ input::placeholder{color:var(--ph)}
   nav{padding:4px;border-radius:16px}
   nav button{height:44px;font-size:10px;border-radius:12px}
   nav button .i{width:18px;height:18px}
-  .stats{gap:10px}
-  .spark{height:58px}
-  .v{font-size:40px}
+  .clock{font-size:clamp(52px,min(10vw,21vh),110px)}
+  .clockbox{padding-bottom:0}
+  :root{--side:clamp(320px,46vw,440px)}
+  .strips{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;margin-top:10px}
+  .sr{grid-template-columns:38px auto minmax(0,1fr);gap:7px;height:26px}
+  .sr .sx{display:none}
+  .sv{font-size:13px}
+  .ipr{grid-template-columns:38px minmax(0,1fr)}
+  .ipv{font-size:11px}
 }
 @media (orientation:portrait) and (min-width:700px){
   .shell{padding-left:32px;padding-right:32px}
   .side{gap:22px}
-  .clockbox{padding-top:26px}
+  .clockbox{padding-top:6px}
   .clock{font-size:clamp(140px,26vw,240px)}
 }
 @media (orientation:portrait) and (max-width:699px){
@@ -323,5 +317,5 @@ input::placeholder{color:var(--ph)}
   .toast{transform:translateY(-10px) scale(.98)}
   .prow{grid-template-columns:minmax(0,1fr) 54px 62px 62px;gap:8px;padding-left:12px;padding-right:12px}
 }
-@media (max-width:380px){ .v{font-size:34px} .rates{font-size:18px} }
+@media (max-width:380px){ .sr{grid-template-columns:36px 84px minmax(0,1fr) 92px;gap:8px} .sv{font-size:15px} }
 @media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important;transition:none!important} }

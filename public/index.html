@@ -36,6 +36,14 @@
       </div>
       <div class="minute" aria-hidden="true"><i id="minBar"></i></div>
       <div class="date" id="date"></div>
+      <div class="strips off" id="strips" aria-label="PC stats">
+        <div class="sr cpu" id="srCpu"><span class="sk">CPU</span><span class="sv"><b id="cpu">–</b><small>%</small></span><canvas class="ss" id="cpuChart"></canvas><span class="sx" id="cpuSub"></span></div>
+        <div class="sr ram" id="srRam"><span class="sk">RAM</span><span class="sv"><b id="ram">–</b><small>%</small></span><canvas class="ss" id="ramChart"></canvas><span class="sx" id="ramS"></span></div>
+        <div class="sr gpu" id="srGpu" hidden><span class="sk">GPU</span><span class="sv"><b id="gpu">–</b><small>%</small></span><canvas class="ss" id="gpuChart"></canvas><span class="sx" id="gpuSub"></span></div>
+        <div class="sr net" id="srNet"><span class="sk">NET</span><span class="sv"><i class="arr dn">↓</i><b id="netDown">–</b></span><canvas class="ss" id="netChart"></canvas><span class="sx"><i class="arr upa">↑</i><span id="netUp">–</span></span></div>
+        <div class="sr net ipr" id="srIp" hidden><span class="sk">IP</span><button class="ipv" type="button" id="ip" title="Local IP address, tap to copy"></button></div>
+        <div id="diskList" class="dlines"></div>
+      </div>
     </section>
 
     <div class="pcpick">
@@ -65,40 +73,6 @@
     <section class="page on" id="p-home">
       <div class="home">
         <div class="col1">
-          <div class="stats">
-            <div class="card stat" id="cpuCard">
-              <div class="sh"><span class="k">CPU</span></div>
-              <div class="v"><span id="cpu">–</span><small>%</small></div>
-              <div class="sub vs" id="cpuSub"></div>
-              <canvas class="spark" id="cpuChart" aria-label="CPU usage over the last minutes"></canvas>
-            </div>
-            <div class="card stat ram" id="ramCard">
-              <div class="sh"><span class="k">RAM</span></div>
-              <div class="v"><span id="ram">–</span><small>%</small></div>
-              <div class="sub vs" id="ramS"></div>
-              <canvas class="spark" id="ramChart" aria-label="RAM usage over the last minutes"></canvas>
-            </div>
-            <div class="card stat gpu" id="gpuCard" hidden>
-              <div class="sh"><span class="k">GPU</span><span class="chip" id="gpuTemp"></span></div>
-              <div class="v"><span id="gpu">–</span><small>%</small></div>
-              <div class="sub vs" id="gpuSub"></div>
-              <canvas class="spark" id="gpuChart" aria-label="GPU load over the last minutes"></canvas>
-            </div>
-            <div class="card stat net" id="netCard">
-              <div class="sh"><span class="k">Network</span></div>
-              <div class="rates"><span class="dn"><i>DOWN</i><b id="netDown" style="font-weight:300">–</b></span><span class="upr"><i>UP</i><b id="netUp" style="font-weight:300">–</b></span></div>
-              <canvas class="spark" id="netChart" aria-label="Network speed over the last minutes"></canvas>
-            </div>
-            <div class="card disks" id="diskCard" hidden>
-              <div class="sh"><span class="k" style="--c:var(--acc-text)">Disks</span></div>
-              <div id="diskList"></div>
-            </div>
-            <div class="card up">
-              <div><span class="k">Uptime</span><div class="uv" id="up">–</div></div>
-              <div class="ui"><div id="host"></div><small><span class="ip" id="ip" title="Local IP address, tap to copy"></span><span id="boot"></span></small></div>
-            </div>
-          </div>
-
           <div id="mediaWrap" hidden>
             <h2>Now playing</h2>
             <div class="card media">

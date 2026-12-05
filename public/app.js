@@ -278,50 +278,47 @@
     };
     node._raf = requestAnimationFrame(step);
   }
-  function fmtUp(s) { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; }
   function fmtRate(b) { b = Math.max(0, b || 0); return b < 1024 ? Math.round(b) + " B/s" : b < 1048576 ? (b / 1024).toFixed(b < 10240 ? 1 : 0) + " KB/s" : (b / 1048576).toFixed(1) + " MB/s"; }
   function fmtGB(g) { return g >= 1000 ? (g / 1024).toFixed(1) + " TB" : Math.round(g) + " GB"; }
   const timeOpts = () => ({ hour: cfg.h24 ? "2-digit" : "numeric", minute: "2-digit", hour12: !cfg.h24 });
 
+  // the slim stat rows under the clock
   function renderStats() {
     const p = cur(), s = p && p.online && p.stats;
     const off = p && !p.online;
     const h = current ? histFor(current) : null;
+    $("strips").classList.toggle("off", !s);
     tween($("cpu"), s ? clamp(s.cpu) : null, (v) => Math.round(v));
     tween($("ram"), s ? clamp(s.ram.percent) : null, (v) => Math.round(v));
-    $("cpuCard").classList.toggle("hot", !!s && s.cpu >= 85);
-    $("ramCard").classList.toggle("hot", !!s && s.ram.percent >= 90);
-    $("cpuSub").textContent = s && h.cpu.length ? `avg ${Math.round(h.cpu.reduce((a, b) => a + b, 0) / h.cpu.length)} · peak ${Math.round(Math.max(...h.cpu))}` : off ? "offline" : "";
-    $("ramS").textContent = s ? `${s.ram.used.toFixed(1)} / ${s.ram.total.toFixed(1)} GB` : off ? "offline" : "";
+    $("srCpu").classList.toggle("hot", !!s && s.cpu >= 85);
+    $("srRam").classList.toggle("hot", !!s && s.ram.percent >= 90);
+    $("cpuSub").textContent = s && h.cpu.length ? `peak ${Math.round(Math.max(...h.cpu))}%` : off ? "offline" : "";
+    $("ramS").textContent = s ? `${s.ram.used.toFixed(1)} / ${Math.round(s.ram.total)} GB` : "";
 
     const g = s && s.gpu;
-    $("gpuCard").hidden = !g;
+    $("srGpu").hidden = !g;
     if (g) {
       tween($("gpu"), clamp(g.load), (v) => Math.round(v));
-      $("gpuTemp").textContent = Math.round(g.temp) + "°C";
-      $("gpuTemp").classList.toggle("hot", g.temp >= 83);
-      $("gpuCard").classList.toggle("hot", g.load >= 95);
-      $("gpuSub").textContent = `${g.name.replace(/^NVIDIA (GeForce )?/, "")} · ${(g.memUsed / 1024).toFixed(1)} / ${(g.memTotal / 1024).toFixed(0)} GB`;
+      $("srGpu").classList.toggle("hot", g.load >= 95);
+      $("gpuSub").textContent = `${Math.round(g.temp)}°C · ${(g.memUsed / 1024).toFixed(1)} GB`;
+      $("gpuSub").classList.toggle("hotc", g.temp >= 83);
     }
-    $("netCard").classList.toggle("wide", !g);
     $("netDown").textContent = s && s.net ? fmtRate(s.net.down) : "–";
     $("netUp").textContent = s && s.net ? fmtRate(s.net.up) : "–";
+    const ip = p && p.online && p.info && p.info.ip ? p.info.ip : "";
+    $("srIp").hidden = !ip;
+    $("ip").textContent = ip;
 
     const disks = (s && s.disks) || [];
-    $("diskCard").hidden = !disks.length;
     $("diskList").replaceChildren(...disks.map((d) => {
       const pct = d.total ? d.used / d.total * 100 : 0;
-      const r = el("div", "disk");
+      const r = el("div", "sr" + (pct >= 90 ? " hot" : ""));
+      r.title = (d.label ? d.label + " · " : "") + `${fmtGB(d.used)} used of ${fmtGB(d.total)}`;
+      const sv = el("span", "sv"); sv.append(el("b", null, String(Math.round(pct))), el("small", null, "%"));
       const bar = el("div", "dbar"), i = el("i"); i.style.width = pct.toFixed(1) + "%"; i.classList.toggle("hot", pct >= 90); bar.append(i);
-      r.append(el("b", null, d.name), el("span", "dl", d.label || ""), el("span", "ds", `${fmtGB(d.total - d.used)} free of ${fmtGB(d.total)}`), bar);
+      r.append(el("span", "sk", d.name), sv, bar, el("span", "sx", fmtGB(d.total - d.used) + " free"));
       return r;
     }));
-
-    $("up").textContent = s ? fmtUp(s.uptime) : off ? "Offline" : "–";
-    $("host").textContent = p && p.info ? (p.info.os || p.info.host || "") : "";
-    const ip = p && p.info && p.info.ip ? p.info.ip : "";
-    $("ip").textContent = ip;
-    $("boot").textContent = s ? (ip ? " · " : "") + "since " + new Date(Date.now() - s.uptime * 1000).toLocaleString([], { weekday: "short", ...timeOpts() }) : "";
     drawCharts();
   }
   $("ip").onclick = () => {
@@ -329,7 +326,7 @@
     (navigator.clipboard ? navigator.clipboard.writeText(ip) : Promise.reject()).then(() => toast("Copied " + ip, "ok"), () => toast(ip));
   };
 
-  // ---------- charts: smooth area lines, newest point on the right ----------
+  // ---------- sparklines: smooth area lines, newest point on the right ----------
   const varOf = (node, name) => getComputedStyle(node).getPropertyValue(name).trim();
   function drawChart(canvas, series, max) {
     const w = canvas.clientWidth, hgt = canvas.clientHeight;
@@ -339,13 +336,11 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, hgt);
-    const top = 8, bot = hgt - 1, Y = (v) => bot - Math.min(1, v / max) * (bot - top);
-    ctx.strokeStyle = varOf(document.body, "--hair"); ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.moveTo(0, Math.round(Y(max / 2)) + .5); ctx.lineTo(w, Math.round(Y(max / 2)) + .5); ctx.stroke(); ctx.setLineDash([]);
-    const step = w / (HIST - 1);
+    const top = 3, bot = hgt - 1, Y = (v) => bot - Math.min(1, v / max) * (bot - top);
+    const step = (w - 4) / (HIST - 1);
     for (const { data, color } of series) {
       if (data.length < 2) continue;
-      const pts = data.map((v, i) => [w - 4 - (data.length - 1 - i) * step, Y(v)]);
+      const pts = data.map((v, i) => [w - 3 - (data.length - 1 - i) * step, Y(v)]);
       const path = () => {
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (let i = 1; i < pts.length; i++) {
@@ -354,22 +349,21 @@
         }
       };
       const g = ctx.createLinearGradient(0, top, 0, bot);
-      g.addColorStop(0, color + "50"); g.addColorStop(1, color + "00");
+      g.addColorStop(0, color + "45"); g.addColorStop(1, color + "00");
       ctx.beginPath(); path(); ctx.lineTo(pts[pts.length - 1][0], bot); ctx.lineTo(pts[0][0], bot); ctx.closePath();
       ctx.fillStyle = g; ctx.fill();
-      ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = 1.75; ctx.lineJoin = "round"; ctx.stroke();
+      ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.lineJoin = "round"; ctx.stroke();
       const [ex, ey] = pts[pts.length - 1];
-      ctx.fillStyle = color + "33"; ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(ex, ey, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(ex, ey, 2, 0, Math.PI * 2); ctx.fill();
     }
   }
   function drawCharts() {
     const p = cur(), live = p && p.online;
     const h = current && live ? histFor(current) : { cpu: [], ram: [], gpu: [], down: [], up: [] };
     const c = (id) => varOf($(id), "--c");
-    drawChart($("cpuChart"), [{ data: h.cpu, color: c("cpuCard") }], 100);
-    drawChart($("ramChart"), [{ data: h.ram, color: c("ramCard") }], 100);
-    if (!$("gpuCard").hidden) drawChart($("gpuChart"), [{ data: h.gpu, color: c("gpuCard") }], 100);
+    drawChart($("cpuChart"), [{ data: h.cpu, color: c("srCpu") }], 100);
+    drawChart($("ramChart"), [{ data: h.ram, color: c("srRam") }], 100);
+    if (!$("srGpu").hidden) drawChart($("gpuChart"), [{ data: h.gpu, color: c("srGpu") }], 100);
     const peak = Math.max(64 * 1024, ...h.down, ...h.up) * 1.15;
     drawChart($("netChart"), [{ data: h.down, color: varOf(document.body, "--down") }, { data: h.up, color: varOf(document.body, "--up") }], peak);
   }
