@@ -87,9 +87,6 @@
   #toast.show { opacity: 1; transform: translateX(-50%); }
   #toast.bad { border-color: var(--bad); }
 
-  #start { position: fixed; inset: 0; background: rgba(11,13,16,.97); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 10; text-align: center; padding: 24px; }
-  #start .big { font-size: 22px; font-weight: 600; }
-  #start .d { color: var(--dim); max-width: 320px; }
   #flash { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 0 var(--accent); transition: box-shadow .3s; z-index: 4; }
   #flash.on { box-shadow: inset 0 0 0 6px var(--accent); }
 
@@ -100,11 +97,6 @@
 </style>
 </head>
 <body>
-<div id="start">
-  <div class="big">PC Panel</div>
-  <div class="d">Tap to start. This lets the page keep the screen on, vibrate and play a sound when a notification arrives.</div>
-  <button class="btn primary" id="startBtn">Start panel</button>
-</div>
 <div id="flash"></div>
 
 <header>
@@ -146,6 +138,8 @@
   </section>
 
   <section class="page" id="p-settings">
+    <h2>Display</h2>
+    <div class="row"><div>Time format<div class="d">Saved on this device only</div></div><select id="sTime"><option value="24">24-hour</option><option value="12">12-hour</option></select></div>
     <h2>Alerts</h2>
     <div class="row"><div>Vibrate<div class="d">Android only, iPhone doesn't allow it</div></div><label class="sw"><input type="checkbox" id="sVib"><span></span></label></div>
     <div class="row"><div>Sound</div><label class="sw"><input type="checkbox" id="sSnd"><span></span></label></div>
@@ -171,7 +165,7 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // ---------- settings (localStorage may be unavailable) ----------
-  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "" };
+  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true };
   let cfg = { ...defaults };
   try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
   const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch {} };
@@ -186,19 +180,23 @@
   // ---------- clock ----------
   function tick() {
     const d = new Date();
-    const hh = String(d.getHours()).padStart(2, "0"), mm = String(d.getMinutes()).padStart(2, "0"), ss = String(d.getSeconds()).padStart(2, "0");
-    $("clock").replaceChildren(document.createTextNode(hh + ":" + mm), el("small", null, ss));
+    const h = d.getHours(), mm = String(d.getMinutes()).padStart(2, "0"), ss = String(d.getSeconds()).padStart(2, "0");
+    const hh = cfg.h24 ? String(h).padStart(2, "0") : String(h % 12 || 12);
+    $("clock").replaceChildren(document.createTextNode(hh + ":" + mm), el("small", null, cfg.h24 ? ss : ss + " " + (h < 12 ? "AM" : "PM")));
     $("date").textContent = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   }
   tick(); setInterval(tick, 1000);
 
-  // ---------- start overlay: unlocks vibration / audio / wake lock ----------
+  // ---------- audio / wake lock ----------
+  // Browsers only allow sound (and on some, the wake lock) after a user gesture,
+  // so these are unlocked on the first tap anywhere on the page.
   let audioCtx = null;
-  $("startBtn").onclick = () => {
-    $("start").style.display = "none";
-    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-    if (cfg.wake) wake(true);
-  };
+  function unlock() {
+    if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    if (cfg.wake && !wakeLock) wake(true);
+  }
+  document.addEventListener("pointerdown", unlock, { capture: true });
 
   let wakeLock = null;
   async function wake(on) {
@@ -211,7 +209,7 @@
       else if (on) $("wlState").textContent = "Not supported in this browser";
     } catch (e) { $("wlState").textContent = "Blocked: " + e.message; }
   }
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cfg.wake && $("start").style.display === "none") wake(true); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && cfg.wake) wake(true); });
 
   function beep() {
     if (!audioCtx) return;
@@ -366,7 +364,7 @@
     const d = el("div", "notif");
     const top = el("div", "top");
     const left = el("span"); left.append(el("span", "app", n.app || "App"), document.createTextNode(pcs.size > 1 ? "  · " + n.pc : ""));
-    top.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
+    top.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], { hour: cfg.h24 ? "2-digit" : "numeric", minute: "2-digit", hour12: !cfg.h24 })));
     d.append(top);
     if (n.title) d.append(el("div", "t", n.title));
     if (n.body) d.append(el("div", "b", n.body));
@@ -396,9 +394,12 @@
     $(id).checked = cfg[key];
     $(id).onchange = (e) => { cfg[key] = e.target.checked; save(); if (key === "wake") wake(cfg.wake); };
   }
-  $("testA").onclick = () => { if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} alertUser(); toast("Test alert"); };
+  $("sTime").value = cfg.h24 ? "24" : "12";
+  $("sTime").onchange = (e) => { cfg.h24 = e.target.value === "24"; save(); tick(); renderNotifs(); };
+  $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
 
   renderNotifs();
+  if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
   connect();
 })();
 </script>

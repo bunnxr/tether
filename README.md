@@ -25,13 +25,14 @@ Zero Trust → Access → Applications → **Add an application** → **Self-hos
 **C. Team domain**
 Zero Trust → Settings → Custom Pages (or the top of Settings) shows your team domain, e.g. `bunnxr.cloudflareaccess.com`.
 
-Nothing else is needed in the dashboard: `wrangler deploy` creates the Worker, the Durable Object and the `pc.bunnxr.com` custom domain + DNS record.
+**D. Custom domain (after the first deploy)**
+Workers & Pages → pc-panel → Settings → Domains & Routes → **Add** → **Custom domain** → the hostname you want (e.g. `pc.bunnxr.com`). Cloudflare creates the DNS record. Use the same hostname in the Access application above.
 
 ## 2. Deploy the Worker
 
 ```bash
 cd worker
-# edit wrangler.toml: ACCESS_TEAM_DOMAIN, ACCESS_AUD, and the hostname if not pc.bunnxr.com
+# edit wrangler.toml: ACCESS_TEAM_DOMAIN, ACCESS_AUD (the domain is added in the dashboard, step 1D)
 npm install
 npx wrangler login
 npx wrangler deploy
@@ -53,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File .\pc-agent.ps1
 
 Leave that window open while testing; Ctrl+C stops it. Works in Windows PowerShell 5.1 (built in) and PowerShell 7.
 
-Open `https://pc.bunnxr.com` on the phone, log in through Access, tap **Start panel**. The PC should appear in the dropdown.
+Open your domain on the phone and log in through Access. The PC should appear in the dropdown. Sound (and on iPhone, keep-screen-on) starts after your first tap anywhere on the page, because browsers block them until then.
 
 ## Adding buttons
 
