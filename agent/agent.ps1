@@ -80,6 +80,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace __NS__ {
     public static class ShellIcon {
@@ -258,10 +259,18 @@ namespace __NS__ {
         int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
         int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
-    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceCollection {
+        [PreserveSig] int GetCount(out int pcDevices);
+        [PreserveSig] int Item(int nDevice, out IMMDevice ppDevice);
+    }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IMMDevice { int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface); }
-    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator { int _EnumAudioEndpoints(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device); }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out IMMDeviceCollection ppDevices);
+        int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
 
     public static class Native {
@@ -338,18 +347,18 @@ namespace __NS__ {
         }
     }
 
-    [Guid("77AA99A0-1BD6-484F-8B70-2C239C295283"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("77AA99A0-1BD6-484F-8B70-2C239C295283"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionManager2 {
-        int _GetAudioSessionControl();
-        int _GetSimpleAudioVolume();
-        int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
+        [PreserveSig] int GetAudioSessionControl(ref Guid AudioSessionGuid, uint StreamFlags, out IntPtr SessionControl);
+        [PreserveSig] int GetSimpleAudioVolume(ref Guid AudioSessionGuid, uint StreamFlags, out IntPtr AudioVolume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
     }
-    [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionEnumerator {
-        int GetCount(out int count);
-        int GetSession(int index, [MarshalAs(UnmanagedType.Interface)] out object session);
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
     }
-    [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IAudioSessionControl2 {
         [PreserveSig] int GetState(out int state);
         [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
@@ -408,34 +417,86 @@ namespace __NS__ {
             return set;
         }
 
-        static List<uint> ActiveCapturePids() {
-            var active = new List<uint>();
-            var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-            Guid iid = typeof(IAudioSessionManager2).GUID;
-            foreach (int role in new int[] { 0, 2 }) {
-                try {
-                    IMMDevice dev;
-                    if (en.GetDefaultAudioEndpoint(1, role, out dev) != 0 || dev == null) continue;
-                    object mgrObj;
-                    if (dev.Activate(ref iid, 23, IntPtr.Zero, out mgrObj) != 0 || mgrObj == null) continue;
-                    var mgr = (IAudioSessionManager2)mgrObj;
-                    IAudioSessionEnumerator sesEnum;
-                    if (mgr.GetSessionEnumerator(out sesEnum) != 0 || sesEnum == null) continue;
-                    int count;
-                    sesEnum.GetCount(out count);
-                    for (int i = 0; i < count; i++) {
-                        object sObj;
-                        if (sesEnum.GetSession(i, out sObj) != 0 || sObj == null) continue;
-                        var c2 = sObj as IAudioSessionControl2;
-                        if (c2 == null) continue;
-                        int st; uint pid;
-                        if (c2.GetState(out st) == 0 && st == 1 && c2.GetProcessId(out pid) == 0 && pid != 0) {
-                            active.Add(pid);
+        static void CollectActiveCapture(IMMDevice dev, List<uint> pidsOut, ref bool sidMatch) {
+            try {
+                if (dev == null) return;
+                Guid iid = typeof(IAudioSessionManager2).GUID;
+                object mgrObj;
+                dev.Activate(ref iid, 23, IntPtr.Zero, out mgrObj);
+                var mgr = mgrObj as IAudioSessionManager2;
+                if (mgr == null) return;
+                IAudioSessionEnumerator sesEnum;
+                if (mgr.GetSessionEnumerator(out sesEnum) != 0 || sesEnum == null) return;
+                int count = 0;
+                sesEnum.GetCount(out count);
+                for (int i = 0; i < count; i++) {
+                    IAudioSessionControl2 c2;
+                    if (sesEnum.GetSession(i, out c2) != 0 || c2 == null) continue;
+                    int st = 0; uint pid = 0;
+                    if (c2.GetState(out st) == 0 && st == 1) {
+                        if (c2.GetProcessId(out pid) == 0 && pid != 0) pidsOut.Add(pid);
+                        string sid;
+                        if (c2.GetSessionIdentifier(out sid) == 0 && !string.IsNullOrEmpty(sid) && sid.IndexOf("teams", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            sidMatch = true;
                         }
                     }
-                } catch {}
-            }
+                }
+            } catch {}
+        }
+
+        static List<uint> ActiveCapturePids(out bool sidMatch) {
+            var active = new List<uint>();
+            sidMatch = false;
+            try {
+                var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                IMMDeviceCollection col;
+                if (en.EnumAudioEndpoints(1, 1u, out col) == 0 && col != null) {
+                    int n = 0; col.GetCount(out n);
+                    for (int i = 0; i < n; i++) {
+                        IMMDevice dev;
+                        if (col.Item(i, out dev) == 0 && dev != null) CollectActiveCapture(dev, active, ref sidMatch);
+                    }
+                } else {
+                    foreach (int role in new int[] { 0, 2 }) {
+                        try { IMMDevice d; en.GetDefaultAudioEndpoint(1, role, out d); CollectActiveCapture(d, active, ref sidMatch); } catch {}
+                    }
+                }
+            } catch {}
             return active;
+        }
+
+        static bool CheckMicRegistry() {
+            try {
+                using (var root = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone")) {
+                    if (root == null) return false;
+                    foreach (string name in root.GetSubKeyNames()) {
+                        if (name.IndexOf("teams", StringComparison.OrdinalIgnoreCase) >= 0) {
+                            using (var sk = root.OpenSubKey(name)) {
+                                if (sk != null) {
+                                    object sObj = sk.GetValue("LastUsedTimeStart"), eObj = sk.GetValue("LastUsedTimeStop");
+                                    long s = sObj != null ? Convert.ToInt64(sObj) : 0, e = eObj != null ? Convert.ToInt64(eObj) : 0;
+                                    if (s > 0 && e == 0) return true;
+                                }
+                            }
+                        } else if (name.Equals("NonPackaged", StringComparison.OrdinalIgnoreCase)) {
+                            using (var np = root.OpenSubKey(name)) {
+                                if (np == null) continue;
+                                foreach (string npName in np.GetSubKeyNames()) {
+                                    if (npName.IndexOf("teams", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                    using (var sk = np.OpenSubKey(npName)) {
+                                        if (sk != null) {
+                                            object sObj = sk.GetValue("LastUsedTimeStart"), eObj = sk.GetValue("LastUsedTimeStop");
+                                            long s = sObj != null ? Convert.ToInt64(sObj) : 0, e = eObj != null ? Convert.ToInt64(eObj) : 0;
+                                            if (s > 0 && e == 0) return true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch {}
+            return false;
         }
 
         static Dictionary<uint, uint> ParentMap() {
@@ -465,35 +526,52 @@ namespace __NS__ {
         public static TeamsProbe Probe() {
             var res = new TeamsProbe();
             var pids = TeamsPids();
-            if (pids.Count == 0) return res;
-            res.Running = true;
+            if (CheckMicRegistry()) res.InCall = true;
 
-            var cap = ActiveCapturePids();
-            if (cap.Count > 0) {
+            bool sidMatch;
+            var cap = ActiveCapturePids(out sidMatch);
+            if (sidMatch) res.InCall = true;
+            if (!res.InCall && cap.Count > 0 && pids.Count > 0) {
                 var parents = ParentMap();
                 foreach (uint cpid in cap) {
                     if (BelongsTo(cpid, pids, parents)) { res.InCall = true; break; }
                 }
             }
 
+            if (pids.Count > 0 || res.InCall) res.Running = true;
+
             IntPtr mainHwnd = IntPtr.Zero, callHwnd = IntPtr.Zero;
             string mainTitle = "", callTitle = "";
+            int teamsWins = 0;
+            bool extraCallWindow = false;
             EnumWindows((h, l) => {
                 if (!IsWindowVisible(h)) return true;
                 uint pid; GetWindowThreadProcessId(h, out pid);
-                if (!pids.Contains(pid)) return true;
+                bool ownedByTeams = pids.Contains(pid);
                 var sb = new StringBuilder(256);
                 int n = GetWindowText(h, sb, 256);
                 if (n <= 0) return true;
                 string t = sb.ToString().Trim();
                 if (t.Length == 0) return true;
                 string tl = t.ToLowerInvariant();
+                bool isWebTeams = !ownedByTeams && tl.Contains("microsoft teams") && !tl.StartsWith("chat |") && !tl.StartsWith("activity |") && !tl.StartsWith("calendar |");
+                if (!ownedByTeams && !isWebTeams) return true;
+                if (ownedByTeams) teamsWins++;
+                res.Running = true;
                 if (tl.Contains("incoming call") || tl.Contains("is calling") || tl.EndsWith("calling") || tl.Contains("ringing")) {
                     res.Ringing = true;
                     res.Caller = t;
                     callHwnd = h;
                     callTitle = t;
-                } else if (callHwnd == IntPtr.Zero && !tl.StartsWith("chat |") && !tl.StartsWith("activity |") && !tl.StartsWith("calendar |") && !tl.StartsWith("teams |")) {
+                } else if (tl.Contains("meeting compact view") || tl.StartsWith("meeting in ") || tl.StartsWith("call with ")) {
+                    extraCallWindow = true;
+                    callHwnd = h;
+                    callTitle = t;
+                } else if (ownedByTeams && callHwnd == IntPtr.Zero &&
+                    !tl.StartsWith("chat |") && !tl.StartsWith("activity |") && !tl.StartsWith("calendar |") &&
+                    !tl.StartsWith("teams |") && !tl.StartsWith("calls |") && !tl.StartsWith("files |") &&
+                    !tl.StartsWith("apps |") && !tl.StartsWith("meet |") && !tl.StartsWith("settings |") &&
+                    tl != "microsoft teams" && !tl.StartsWith("loading microsoft teams")) {
                     callHwnd = h;
                     callTitle = t;
                 } else if (mainHwnd == IntPtr.Zero) {
@@ -503,6 +581,9 @@ namespace __NS__ {
                 return true;
             }, IntPtr.Zero);
 
+            if (!res.InCall && (extraCallWindow || (teamsWins >= 2 && callHwnd != IntPtr.Zero))) {
+                res.InCall = true;
+            }
             res.Hwnd = callHwnd != IntPtr.Zero ? callHwnd : mainHwnd;
             res.Title = callTitle.Length > 0 ? callTitle : mainTitle;
             return res;
@@ -1851,7 +1932,12 @@ function Step-Teams($ws) {
             $script:TeamsCam   = $false
             $script:TeamsHand  = $false
         }
+        $script:TeamsPrevLog = if ($script:TeamsPrevLog) { $script:TeamsPrevLog } else { "idle" }
         $script:TeamsState  = $newState
+        if ($newState -cne $script:TeamsPrevLog) {
+            $script:TeamsPrevLog = $newState
+            Log "Teams: $newState $(if ($p.Title) { '(' + $p.Title + ')' } else { '' })"
+        }
         $script:TeamsTitle  = [string]$p.Title
         $script:TeamsCaller = if ($p.Caller) { [string]$p.Caller } else { $script:TeamsRingCaller }
         $interval = if ($newState -ne "idle" -or $script:Watching) { 600 } else { 1500 }
