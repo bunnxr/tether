@@ -717,53 +717,49 @@ body {
   }
 
   .clockslot .clockbox {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-    grid-template-areas: "discord strips" "clock strips" "minute strips" "date strips" ". strips";
+    grid-template-areas: ". strips" "clock strips" "minute strips" "date strips" ". strips";
     column-gap: clamp(18px, 4vw, 40px);
     align-content: center;
     padding: 0;
     margin: 0
   }
 
-  .clockslot .clockbox.has-dc {
-    grid-template-rows: auto auto auto auto minmax(0, 1fr)
-  }
-
   .clockslot .dcdock {
-    grid-area: discord;
-    align-self: end;
-    justify-self: start;
-    margin-bottom: clamp(4px, 1.4vh, 10px);
-    max-width: 100%;
+    position: absolute;
+    top: 2px;
+    left: 0;
+    z-index: 2;
+    max-width: 52%;
     animation: popIn .24s var(--ease)
   }
 
-  .clockslot .clockbox.has-dc .dcdock {
-    align-self: start;
-    margin-top: 2px;
-    margin-bottom: clamp(6px, 2vh, 14px)
-  }
-
   .clockslot .dcbtn {
-    width: clamp(34px, 8.8vh, 40px);
-    height: clamp(34px, 8.8vh, 40px)
+    width: clamp(44px, 12vh, 54px);
+    height: clamp(38px, 10vh, 46px)
   }
 
   .clockslot .clock {
     grid-area: clock;
     font-size: clamp(72px, min(15vw, 34vh), 170px);
-    transition: font-size .35s var(--ease)
+    transform: translateY(var(--dc-shift, 0px));
+    transition: transform .38s var(--ease), font-size .35s var(--ease)
   }
 
   .clockslot .minute {
     grid-area: minute;
-    margin-top: 16px
+    margin-top: 16px;
+    transform: translateY(var(--dc-shift, 0px));
+    transition: transform .38s var(--ease)
   }
 
   .clockslot .date {
-    grid-area: date
+    grid-area: date;
+    transform: translateY(var(--dc-shift, 0px));
+    transition: transform .38s var(--ease)
   }
 
   .clockslot .strips {
@@ -969,7 +965,7 @@ body {
     font-size: clamp(84px, min(17.5vw, 60vh), 240px)
   }
 
-  .clockslot .clockbox.has-dc-voice .clock {
+  .clockslot .clockbox.has-dc-tight .clock {
     font-size: clamp(68px, min(14.5vw, 40vh), 175px)
   }
 

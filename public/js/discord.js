@@ -1,6 +1,6 @@
 // Discord clock dock (above clock) and full Discord voice customization popup
 import { $, el, vis, discords, cur, caps, state, armTap, cmd } from "./state.js";
-import { paintSeg } from "./nav.js";
+import { paintSeg, sideways } from "./nav.js";
 
 let inDrag = 0, outDrag = 0, volSendT = 0;
 
@@ -21,15 +21,30 @@ function fillSelect(sel, devs, curId) {
   if (curId) sel.value = curId;
 }
 
-function armIconBtn(b, fn) {
-  if (b.classList.contains("armed")) {
-    clearTimeout(b._arm);
-    b.classList.remove("armed");
-    fn();
+function layoutDock() {
+  const cb = document.querySelector(".clockbox");
+  if (!cb) return;
+  const dock = $("dcDock");
+  if (!sideways.matches || dock.hidden || !cb.clientHeight) {
+    cb.style.removeProperty("--dc-shift");
+    cb.classList.remove("has-dc-tight");
     return;
   }
-  b.classList.add("armed");
-  b._arm = setTimeout(() => b.classList.remove("armed"), 3000);
+  cb.classList.remove("has-dc-tight");
+  const clock = $("clock"), date = $("date");
+  const dockH = dock.offsetHeight;
+  const baseClockTop = clock.offsetTop;
+  const baseDateBot = date.offsetTop + date.offsetHeight;
+  const bottomRoom = Math.max(0, cb.clientHeight - baseDateBot - 6);
+  const needed = Math.max(0, dockH + 10 - baseClockTop);
+  if (needed > bottomRoom) {
+    cb.classList.add("has-dc-tight");
+    const bRoom = Math.max(0, cb.clientHeight - (date.offsetTop + date.offsetHeight) - 6);
+    const need = Math.max(0, dockH + 10 - clock.offsetTop);
+    cb.style.setProperty("--dc-shift", Math.min(bRoom, need) + "px");
+  } else {
+    cb.style.setProperty("--dc-shift", needed + "px");
+  }
 }
 
 function makeAvatar(m) {
@@ -66,13 +81,9 @@ export function renderDiscord() {
 
   // Clock dock: only shown once Discord RPC is authorized on the PC
   $("dcDock").hidden = !ready;
-  const cb = document.querySelector(".clockbox");
-  if (cb) {
-    cb.classList.toggle("has-dc", ready);
-    cb.classList.toggle("has-dc-voice", !!(ready && ch));
-  }
   if (!ready) {
     closeDcPop();
+    layoutDock();
     return;
   }
 
@@ -143,6 +154,7 @@ export function renderDiscord() {
       return row;
     }));
   }
+  requestAnimationFrame(layoutDock);
 }
 
 export function initDiscord() {
@@ -175,7 +187,8 @@ export function initDiscord() {
 
   $("dcQuickMute").onclick = toggleMute;
   $("dcQuickDeaf").onclick = toggleDeaf;
-  $("dcQuickLeave").onclick = () => armIconBtn($("dcQuickLeave"), () => sendDc("disconnect"));
+  addEventListener("resize", () => requestAnimationFrame(layoutDock));
+  addEventListener("orientationchange", () => setTimeout(layoutDock, 320));
 
   $("dcMute").onclick = toggleMute;
   $("dcDeaf").onclick = toggleDeaf;
