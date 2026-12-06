@@ -1540,6 +1540,51 @@ input::placeholder {
   transform: none
 }
 
+.toast.song {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 10px 14px;
+  border-color: color-mix(in srgb, var(--orange) 42%, transparent);
+  gap: 11px
+}
+
+.toast.song::before {
+  display: none
+}
+
+.toast.song .sicon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  color: var(--orange)
+}
+
+.toast.song .sbody {
+  min-width: 0;
+  flex: 1
+}
+
+.toast.song .stitle {
+  font: 600 13.5px/1.25 var(--sans);
+  color: var(--orange);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.toast.song .ssub {
+  margin-top: 1px;
+  font: 400 11.5px/1.25 var(--sans);
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
 .notifpill {
   display: inline-flex;
   align-items: center;

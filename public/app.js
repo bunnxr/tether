@@ -123,6 +123,36 @@
     requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
     setTimeout(() => { t.classList.remove("in"); setTimeout(() => t.remove(), 350); }, 2800);
   }
+  function showTrackPopup(np) {
+    const box = $("toasts");
+    box.querySelectorAll(".toast.song").forEach((old) => old.remove());
+    const t = el("div", "toast song");
+    const ic = el("span", "sicon");
+    ic.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+    const body = el("div", "sbody");
+    body.append(el("div", "stitle", np.title));
+    const sub = [np.artist, np.app].filter(Boolean).join(" · ");
+    if (sub) body.append(el("div", "ssub", sub));
+    t.append(ic, body);
+    const dismiss = () => {
+      clearTimeout(t._hide);
+      t.classList.remove("in");
+      setTimeout(() => t.remove(), 350);
+    };
+    t.onclick = () => {
+      dismiss();
+      clearPeek();
+      const target = sideways.matches ? $("duo") : $("mediaWrap");
+      if (!target || target.hidden) return;
+      if (page !== "home") goTo("home", true);
+      homeSec = target; peekUntil = Date.now() + 1000; trackPause = Math.max(trackPause, peekUntil);
+      homePage.scrollTo({ top: sideways.matches ? target.offsetTop : Math.max(0, target.offsetTop - 8), behavior: reduced ? "auto" : "smooth" });
+    };
+    box.append(t);
+    while (box.children.length > 3) box.firstChild.remove();
+    requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
+    t._hide = setTimeout(dismiss, 4500);
+  }
 
   // ---------- websocket ----------
   let ws, retry = 0, pingT, fails = 0;
@@ -201,7 +231,7 @@
           renderMedia();
           if (hadPrev && trackKey && prevKey !== trackKey) {
             highlightNewTrack();
-            peekView("media");
+            showTrackPopup(np);
           }
         }
         break;
