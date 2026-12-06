@@ -60,19 +60,18 @@ $ConfigFile = Join-Path $Dir "config.json"
 $IcoFile    = Join-Path $Dir "tether.ico"
 $ShellTitle = "tether by bunnxr"
 
-# ---------------- terminal title, window/taskbar icon & in-terminal favicon ----------------
+# ---------------- native core (single compiled & cached DLL) ----------------
 $script:ShellReady = $false
 $script:ShellVt    = $false
-try {
-    Add-Type -AssemblyName System.Drawing
-    if (-not ("TetherV2.ShellIcon" -as [type])) {
-        Add-Type -Language CSharp -ReferencedAssemblies System.Drawing -TypeDefinition @"
+$CoreReady         = $false
+$CoreCs = @"
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -219,28 +218,322 @@ namespace TetherV2 {
             } catch {}
         }
 
-        public static string[] AnsiLines(int size) {
-            var lines = new string[size / 2];
-            using (var bmp = RenderFavicon(size)) {
-                for (int y = 0; y < size - 1; y += 2) {
-                    var sb = new StringBuilder();
-                    for (int x = 0; x < size; x++) {
-                        Color t = bmp.GetPixel(x, y), b = bmp.GetPixel(x, y + 1);
-                        sb.AppendFormat("\x1b[38;2;{0};{1};{2};48;2;{3};{4};{5}m\u2580", t.R, t.G, t.B, b.R, b.G, b.B);
-                    }
-                    sb.Append("\x1b[0m");
-                    lines[y / 2] = sb.ToString();
+        public static string[] BrailleLogo() {
+            string c = "\x1b[38;2;129;145;221m";
+            string r = "\x1b[0m";
+            return new string[] {
+                c + "\u2800\u2800\u2800\u28a0\u2874\u28b6\u28c4\u28e0\u2876\u28b6\u28c4\u2800\u2800\u2800" + r,
+                c + "\u2800\u2800\u2800\u28ff\u2801\u2800\u28ff\u28ff\u2800\u2800\u28ff\u2800\u2800\u2800" + r,
+                c + "\u2800\u2800\u2800\u28bf\u2840\u2880\u28ff\u28ff\u2840\u2880\u28ff\u2800\u2800\u2800" + r,
+                c + "\u2800\u2880\u287e\u281b\u281b\u281b\u281b\u281b\u281b\u281b\u281b\u28b7\u2844\u2800" + r,
+                c + "\u2800\u2808\u28b7\u28e4\u28e4\u28e4\u28e4\u28e4\u28e4\u28e4\u28e4\u287e\u2803\u2800" + r
+            };
+        }
+        public static string[] BoxLogo() {
+            string c = "\x1b[38;2;129;145;221m";
+            string r = "\x1b[0m";
+            return new string[] {
+                c + "  \u256d\u2500\u256e  \u256d\u2500\u256e  " + r,
+                c + "  \u2502 \u2502  \u2502 \u2502  " + r,
+                c + "  \u2570\u2500\u2534\u2500\u2500\u2534\u2500\u256f  " + r,
+                c + "\u256d\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256e" + r,
+                c + "\u2570\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u256f" + r
+            };
+        }
+    }
+
+    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume {
+        int _RegisterControlChangeNotify(); int _UnregisterControlChangeNotify(); int _GetChannelCount(); int _SetMasterVolumeLevel();
+        int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+        int _GetMasterVolumeLevel();
+        int GetMasterVolumeLevelScalar(out float level);
+        int _SetChannelVolumeLevel(); int _SetChannelVolumeLevelScalar(); int _GetChannelVolumeLevel(); int _GetChannelVolumeLevelScalar();
+        int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice { int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface); }
+    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator { int _EnumAudioEndpoints(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device); }
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+
+    public static class Native {
+        static IAudioEndpointVolume Endpoint(int flow) {
+            var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            IMMDevice dev;
+            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(flow, flow == 0 ? 1 : 0, out dev));
+            Guid iid = typeof(IAudioEndpointVolume).GUID;
+            object o;
+            Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
+            return (IAudioEndpointVolume)o;
+        }
+        public static int GetVolume() { float v; Marshal.ThrowExceptionForHR(Endpoint(0).GetMasterVolumeLevelScalar(out v)); return (int)Math.Round(v * 100); }
+        public static void SetVolume(int pct) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(0).SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, pct)) / 100f, ref g)); }
+        public static bool GetMute(int flow) { bool m; Marshal.ThrowExceptionForHR(Endpoint(flow).GetMute(out m)); return m; }
+        public static void SetMute(int flow, bool m) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(flow).SetMute(m, ref g)); }
+
+        [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
+
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+
+        public static IntPtr[] TopWindows() {
+            var list = new List<IntPtr>();
+            EnumWindows((h, l) => {
+                if (IsWindowVisible(h) && GetWindowTextLength(h) > 0 && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLong(h, -20) & 0x80) == 0) {
+                    int cloaked = 0;
+                    try { DwmGetWindowAttribute(h, 14, out cloaked, 4); } catch { }
+                    if (cloaked == 0) list.Add(h);
                 }
+                return true;
+            }, IntPtr.Zero);
+            return list.ToArray();
+        }
+        public static void UnlockForeground() {
+            keybd_event(0x87, 0, 0, UIntPtr.Zero); keybd_event(0x87, 0, 2, UIntPtr.Zero);
+            AllowSetForegroundWindow(-1);
+        }
+        public static bool Focus(IntPtr h) {
+            IntPtr fg = GetForegroundWindow();
+            uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+            try {
+                ShowWindow(h, IsIconic(h) ? 9 : 5);
+                BringWindowToTop(h);
+                SetForegroundWindow(h);
+            } finally { if (attached) AttachThreadInput(me, fgThread, false); }
+            return GetForegroundWindow() == h;
+        }
+    }
+
+    public class DcFrame { public int Op; public string Json; }
+    public class DiscordPipe {
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        static extern bool WaitNamedPipe(string name, int timeout);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool PeekNamedPipe(IntPtr hPipe, IntPtr buf, uint size, IntPtr read, out uint avail, IntPtr left);
+        NamedPipeClientStream _pipe;
+        public bool IsOpen { get { return _pipe != null && _pipe.IsConnected; } }
+        public bool Open() {
+            Close();
+            for (int i = 0; i < 10; i++) {
+                string name = "discord-ipc-" + i;
+                if (!WaitNamedPipe(@"\\.\pipe\" + name, 20)) continue;
+                try {
+                    var p = new NamedPipeClientStream(".", name, PipeDirection.InOut);
+                    p.Connect(150);
+                    _pipe = p;
+                    return true;
+                } catch {}
             }
-            return lines;
+            return false;
+        }
+        public void Close() {
+            if (_pipe != null) { try { _pipe.Dispose(); } catch {} _pipe = null; }
+        }
+        public void Send(int op, string json) {
+            if (!IsOpen) throw new Exception("pipe closed");
+            byte[] body = Encoding.UTF8.GetBytes(json);
+            byte[] pkt = new byte[8 + body.Length];
+            BitConverter.GetBytes(op).CopyTo(pkt, 0);
+            BitConverter.GetBytes(body.Length).CopyTo(pkt, 4);
+            Buffer.BlockCopy(body, 0, pkt, 8, body.Length);
+            _pipe.Write(pkt, 0, pkt.Length);
+            _pipe.Flush();
+        }
+        public DcFrame ReadNonBlocking() {
+            if (!IsOpen) return null;
+            uint avail = 0;
+            if (!PeekNamedPipe(_pipe.SafePipeHandle.DangerousGetHandle(), IntPtr.Zero, 0, IntPtr.Zero, out avail, IntPtr.Zero)) {
+                Close(); return null;
+            }
+            if (avail < 8) return null;
+            byte[] hdr = ReadExact(8);
+            int op = BitConverter.ToInt32(hdr, 0);
+            int len = BitConverter.ToInt32(hdr, 4);
+            if (len < 0 || len > 4 * 1024 * 1024) { Close(); return null; }
+            byte[] body = ReadExact(len);
+            return new DcFrame { Op = op, Json = Encoding.UTF8.GetString(body) };
+        }
+        byte[] ReadExact(int n) {
+            byte[] b = new byte[n]; int off = 0;
+            while (off < n) {
+                int r = _pipe.Read(b, off, n - off);
+                if (r <= 0) throw new Exception("eof");
+                off += r;
+            }
+            return b;
+        }
+    }
+
+    public static class SysInfo {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+        [DllImport("kernel32.dll")]
+        static extern ulong GetTickCount64();
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX buf);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MEMORYSTATUSEX {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        static long _pIdle, _pKernel, _pUser;
+        static bool _cpuInit;
+
+        public static void InitCpu() {
+            long i, k, u;
+            if (GetSystemTimes(out i, out k, out u)) { _pIdle = i; _pKernel = k; _pUser = u; _cpuInit = true; }
+        }
+
+        public static int CpuPercent() {
+            long i, k, u;
+            if (!GetSystemTimes(out i, out k, out u)) return 0;
+            if (!_cpuInit) { _pIdle = i; _pKernel = k; _pUser = u; _cpuInit = true; return 0; }
+            long di = i - _pIdle, dk = k - _pKernel, du = u - _pUser;
+            _pIdle = i; _pKernel = k; _pUser = u;
+            long dt = dk + du;
+            if (dt <= 0) return 0;
+            int pct = (int)Math.Round((dt - di) * 100.0 / dt);
+            if (pct < 0) return 0;
+            return pct > 100 ? 100 : pct;
+        }
+
+        public static ulong[] RamBytes() {
+            var ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+            if (!GlobalMemoryStatusEx(ref ms)) return new ulong[] { 0, 0 };
+            return new ulong[] { ms.ullTotalPhys, ms.ullAvailPhys };
+        }
+
+        public static int UptimeSec() {
+            return (int)(GetTickCount64() / 1000UL);
         }
     }
 }
-"@
+
+public class WpnRow { public long Id; public string Payload; public string App; }
+
+public static class WpnDb {
+    const string L = "winsqlite3.dll";
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_open_v2(byte[] f, out IntPtr db, int flags, IntPtr vfs);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_close_v2(IntPtr db);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_bind_int64(IntPtr stmt, int i, long v);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_step(IntPtr stmt);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern long sqlite3_column_int64(IntPtr stmt, int i);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_column_blob(IntPtr stmt, int i);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_column_bytes(IntPtr stmt, int i);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_finalize(IntPtr stmt);
+    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_errmsg(IntPtr db);
+
+    static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
+
+    static string Col(IntPtr st, int i) {
+        IntPtr p = sqlite3_column_blob(st, i);
+        int n = sqlite3_column_bytes(st, i);
+        if (p == IntPtr.Zero || n <= 0) return "";
+        byte[] b = new byte[n];
+        Marshal.Copy(p, b, 0, n);
+        return Encoding.UTF8.GetString(b);
     }
-    if (-not (Test-Path $IcoFile)) { [TetherV2.ShellIcon]::SaveIco($IcoFile, 48) }
-    $script:ShellVt = [TetherV2.ShellIcon]::EnableVt() -or [bool]$env:WT_SESSION
-    $script:ShellReady = $true
+
+    static IntPtr Open(string path) {
+        IntPtr db;
+        int rc = sqlite3_open_v2(Z(path), out db, 1, IntPtr.Zero);
+        if (rc != 0) { if (db != IntPtr.Zero) sqlite3_close_v2(db); throw new Exception("sqlite open failed: " + rc); }
+        sqlite3_busy_timeout(db, 2000);
+        return db;
+    }
+
+    static IntPtr Prep(IntPtr db, string sql) {
+        IntPtr st;
+        int rc = sqlite3_prepare_v2(db, Z(sql), -1, out st, IntPtr.Zero);
+        if (rc != 0) throw new Exception("sqlite prepare failed: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
+        return st;
+    }
+
+    public static long MaxId(string path) {
+        IntPtr db = Open(path);
+        try {
+            IntPtr st = Prep(db, "SELECT IFNULL(MAX(Id), 0) FROM Notification");
+            try { return sqlite3_step(st) == 100 ? sqlite3_column_int64(st, 0) : 0; }
+            finally { sqlite3_finalize(st); }
+        } finally { sqlite3_close_v2(db); }
+    }
+
+    public static List<WpnRow> Since(string path, long lastId) {
+        var rows = new List<WpnRow>();
+        IntPtr db = Open(path);
+        try {
+            IntPtr st = Prep(db,
+                "SELECT n.Id, n.Payload, IFNULL(h.PrimaryId, '') FROM Notification n " +
+                "LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId " +
+                "WHERE n.Type = 'toast' AND n.Id > ?1 ORDER BY n.Id");
+            try {
+                sqlite3_bind_int64(st, 1, lastId);
+                while (sqlite3_step(st) == 100) {
+                    rows.Add(new WpnRow { Id = sqlite3_column_int64(st, 0), Payload = Col(st, 1), App = Col(st, 2) });
+                }
+            } finally { sqlite3_finalize(st); }
+        } finally { sqlite3_close_v2(db); }
+        return rows;
+    }
+}
+"@
+try {
+    if (-not ("TetherV2.SysInfo" -as [type])) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $coreHash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($CoreCs))) -replace '-', '').Substring(0, 12).ToLower()
+        } finally { $sha.Dispose() }
+        $CoreDll = Join-Path $Dir "tether-core-$coreHash.dll"
+        if (Test-Path $CoreDll) {
+            try { [void][Reflection.Assembly]::LoadFrom($CoreDll) } catch { Remove-Item $CoreDll -Force -ErrorAction SilentlyContinue }
+        }
+        if (-not ("TetherV2.SysInfo" -as [type])) {
+            Get-ChildItem -Path $Dir -Filter "tether-core-*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
+                try { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
+            }
+            Add-Type -AssemblyName System.Drawing
+            try {
+                Add-Type -Language CSharp -TypeDefinition $CoreCs -ReferencedAssemblies System.Drawing -OutputAssembly $CoreDll
+                [void][Reflection.Assembly]::LoadFrom($CoreDll)
+            } catch {
+                Add-Type -Language CSharp -TypeDefinition $CoreCs -ReferencedAssemblies System.Drawing
+            }
+        }
+    }
+    $CoreReady = ("TetherV2.SysInfo" -as [type]) -ne $null
+    if ($CoreReady) {
+        [TetherV2.SysInfo]::InitCpu()
+        if (-not (Test-Path $IcoFile)) {
+            Add-Type -AssemblyName System.Drawing
+            [TetherV2.ShellIcon]::SaveIco($IcoFile, 48)
+        }
+        $script:ShellVt = [TetherV2.ShellIcon]::EnableVt() -or [bool]$env:WT_SESSION
+        $script:ShellReady = $true
+    }
 } catch {}
 
 function Set-ShellIdentity([bool]$force = $false) {
@@ -255,12 +548,12 @@ function Set-ShellIdentity([bool]$force = $false) {
 function Show-Banner {
     Write-Host ""
     if ($script:ShellReady -and $script:ShellVt) {
-        $rows = [TetherV2.ShellIcon]::AnsiLines(12)
+        try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+        $rows = if ($env:WT_SESSION) { [TetherV2.ShellIcon]::BrailleLogo() } else { [TetherV2.ShellIcon]::BoxLogo() }
         $meta = @(
             "",
             "  \x1b[1;38;2;232;235;244mtether\x1b[0;38;2;139;147;167m by bunnxr\x1b[0m",
             "  \x1b[38;2;129;145;221m$PcName\x1b[0;38;2;77;84;112m  $env:USERNAME\x1b[0m",
-            "",
             "",
             ""
         )
@@ -385,185 +678,9 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $Protected = @("idle", "system", "registry", "memory compression", "smss", "csrss", "wininit", "winlogon",
     "services", "lsass", "svchost", "dwm", "fontdrvhost", "explorer", "sihost", "ctfmon", "powershell", "pwsh")
 
-# ---------------- native helpers: Core Audio volume, media keys, clipboard sequence ----------------
-$NativeReady = $false
-try {
-    if (-not ("TetherV2.Native" -as [type])) {
-        Add-Type -Language CSharp -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-namespace TetherV2 {
-    [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IAudioEndpointVolume {
-        int _RegisterControlChangeNotify(); int _UnregisterControlChangeNotify(); int _GetChannelCount(); int _SetMasterVolumeLevel();
-        int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
-        int _GetMasterVolumeLevel();
-        int GetMasterVolumeLevelScalar(out float level);
-        int _SetChannelVolumeLevel(); int _SetChannelVolumeLevelScalar(); int _GetChannelVolumeLevel(); int _GetChannelVolumeLevelScalar();
-        int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
-        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
-    }
-    [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDevice { int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface); }
-    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IMMDeviceEnumerator { int _EnumAudioEndpoints(); int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device); }
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
-
-    public static class Native {
-        // flow 0 = speakers (render), 1 = microphone (capture)
-        static IAudioEndpointVolume Endpoint(int flow) {
-            var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-            IMMDevice dev;
-            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(flow, flow == 0 ? 1 : 0, out dev));
-            Guid iid = typeof(IAudioEndpointVolume).GUID;
-            object o;
-            Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
-            return (IAudioEndpointVolume)o;
-        }
-        public static int GetVolume() { float v; Marshal.ThrowExceptionForHR(Endpoint(0).GetMasterVolumeLevelScalar(out v)); return (int)Math.Round(v * 100); }
-        public static void SetVolume(int pct) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(0).SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, pct)) / 100f, ref g)); }
-        public static bool GetMute(int flow) { bool m; Marshal.ThrowExceptionForHR(Endpoint(flow).GetMute(out m)); return m; }
-        public static void SetMute(int flow, bool m) { Guid g = Guid.Empty; Marshal.ThrowExceptionForHR(Endpoint(flow).SetMute(m, ref g)); }
-
-        [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
-        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-        // VK_MEDIA_NEXT_TRACK 0xB0, VK_MEDIA_PREV_TRACK 0xB1, VK_MEDIA_PLAY_PAUSE 0xB3
-        public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
-
-        // ---- bringing launched apps to the front ----
-        // Windows blocks background processes (like this console) from moving other windows to the
-        // front. A synthetic keypress makes this process the source of the last input, which lets it
-        // pass focus on; AllowSetForegroundWindow(ASFW_ANY) lets the new app take focus itself.
-        delegate bool EnumProc(IntPtr h, IntPtr l);
-        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
-        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
-        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
-        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
-        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
-        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
-        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
-        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
-
-        // visible, titled, unowned, non-tool, non-cloaked top-level windows: the ones on the taskbar
-        public static IntPtr[] TopWindows() {
-            var list = new System.Collections.Generic.List<IntPtr>();
-            EnumWindows((h, l) => {
-                if (IsWindowVisible(h) && GetWindowTextLength(h) > 0 && GetWindow(h, 4) == IntPtr.Zero && (GetWindowLong(h, -20) & 0x80) == 0) {
-                    int cloaked = 0;
-                    try { DwmGetWindowAttribute(h, 14, out cloaked, 4); } catch { }
-                    if (cloaked == 0) list.Add(h);
-                }
-                return true;
-            }, IntPtr.Zero);
-            return list.ToArray();
-        }
-        public static void UnlockForeground() {
-            keybd_event(0x87, 0, 0, UIntPtr.Zero); keybd_event(0x87, 0, 2, UIntPtr.Zero);   // F24 tap: no keyboard has it
-            AllowSetForegroundWindow(-1);
-        }
-        public static bool Focus(IntPtr h) {
-            IntPtr fg = GetForegroundWindow();
-            uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, IntPtr.Zero), me = GetCurrentThreadId();
-            bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
-            try {
-                ShowWindow(h, IsIconic(h) ? 9 : 5);   // SW_RESTORE if minimised, else SW_SHOW
-                BringWindowToTop(h);
-                SetForegroundWindow(h);
-            } finally { if (attached) AttachThreadInput(me, fgThread, false); }
-            return GetForegroundWindow() == h;
-        }
-    }
-}
-"@
-    }
-    $NativeReady = $true
-} catch {
-    Log "Volume / media keys unavailable: $($_.Exception.Message)"
-}
-
-# ---------------- Discord local IPC named pipe helper ----------------
-$DcPipeReady = $false
-try {
-    if (-not ("TetherV2.DiscordPipe" -as [type])) {
-        Add-Type -Language CSharp -TypeDefinition @"
-using System;
-using System.IO.Pipes;
-using System.Runtime.InteropServices;
-using System.Text;
-namespace TetherV2 {
-    public class DcFrame { public int Op; public string Json; }
-    public class DiscordPipe {
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-        static extern bool WaitNamedPipe(string name, int timeout);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool PeekNamedPipe(IntPtr hPipe, IntPtr buf, uint size, IntPtr read, out uint avail, IntPtr left);
-        NamedPipeClientStream _pipe;
-        public bool IsOpen { get { return _pipe != null && _pipe.IsConnected; } }
-        public bool Open() {
-            Close();
-            for (int i = 0; i < 10; i++) {
-                string name = "discord-ipc-" + i;
-                if (!WaitNamedPipe(@"\\.\pipe\" + name, 20)) continue;
-                try {
-                    var p = new NamedPipeClientStream(".", name, PipeDirection.InOut);
-                    p.Connect(150);
-                    _pipe = p;
-                    return true;
-                } catch {}
-            }
-            return false;
-        }
-        public void Close() {
-            if (_pipe != null) { try { _pipe.Dispose(); } catch {} _pipe = null; }
-        }
-        public void Send(int op, string json) {
-            if (!IsOpen) throw new Exception("pipe closed");
-            byte[] body = Encoding.UTF8.GetBytes(json);
-            byte[] pkt = new byte[8 + body.Length];
-            BitConverter.GetBytes(op).CopyTo(pkt, 0);
-            BitConverter.GetBytes(body.Length).CopyTo(pkt, 4);
-            Buffer.BlockCopy(body, 0, pkt, 8, body.Length);
-            _pipe.Write(pkt, 0, pkt.Length);
-            _pipe.Flush();
-        }
-        public DcFrame ReadNonBlocking() {
-            if (!IsOpen) return null;
-            uint avail = 0;
-            if (!PeekNamedPipe(_pipe.SafePipeHandle.DangerousGetHandle(), IntPtr.Zero, 0, IntPtr.Zero, out avail, IntPtr.Zero)) {
-                Close(); return null;
-            }
-            if (avail < 8) return null;
-            byte[] hdr = ReadExact(8);
-            int op = BitConverter.ToInt32(hdr, 0);
-            int len = BitConverter.ToInt32(hdr, 4);
-            if (len < 0 || len > 4 * 1024 * 1024) { Close(); return null; }
-            byte[] body = ReadExact(len);
-            return new DcFrame { Op = op, Json = Encoding.UTF8.GetString(body) };
-        }
-        byte[] ReadExact(int n) {
-            byte[] b = new byte[n]; int off = 0;
-            while (off < n) {
-                int r = _pipe.Read(b, off, n - off);
-                if (r <= 0) throw new Exception("eof");
-                off += r;
-            }
-            return b;
-        }
-    }
-}
-"@
-    }
-    $DcPipeReady = $true
-} catch {
-    Log "Discord IPC helper unavailable: $($_.Exception.Message)"
-}
+# ---------------- native helpers & Discord IPC (from cached core DLL) ----------------
+$NativeReady = $CoreReady
+$DcPipeReady = $CoreReady
 
 # ---------------- now playing (Windows media session, WinRT; Windows PowerShell 5.1 only) ----------------
 $MediaReady = $false
@@ -593,86 +710,8 @@ function Get-MediaSession {
 # ---------------- notification database reader (uses Windows' built-in winsqlite3.dll) ----------------
 $WpnPath = Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications\wpndatabase.db"
 $NotifReady = $false
-if ($Notifications) {
+if ($Notifications -and $CoreReady) {
     try {
-        if (-not ("WpnDb" -as [type])) {
-            Add-Type -Language CSharp -TypeDefinition @"
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Text;
-
-public class WpnRow { public long Id; public string Payload; public string App; }
-
-public static class WpnDb {
-    const string L = "winsqlite3.dll";
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_open_v2(byte[] f, out IntPtr db, int flags, IntPtr vfs);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_close_v2(IntPtr db);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_bind_int64(IntPtr stmt, int i, long v);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_step(IntPtr stmt);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern long sqlite3_column_int64(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_column_blob(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_column_bytes(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_finalize(IntPtr stmt);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_errmsg(IntPtr db);
-
-    static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
-
-    static string Col(IntPtr st, int i) {
-        IntPtr p = sqlite3_column_blob(st, i);
-        int n = sqlite3_column_bytes(st, i);
-        if (p == IntPtr.Zero || n <= 0) return "";
-        byte[] b = new byte[n];
-        Marshal.Copy(p, b, 0, n);
-        return Encoding.UTF8.GetString(b);
-    }
-
-    static IntPtr Open(string path) {
-        IntPtr db;
-        int rc = sqlite3_open_v2(Z(path), out db, 1 /* SQLITE_OPEN_READONLY */, IntPtr.Zero);
-        if (rc != 0) { if (db != IntPtr.Zero) sqlite3_close_v2(db); throw new Exception("sqlite open failed: " + rc); }
-        sqlite3_busy_timeout(db, 2000);
-        return db;
-    }
-
-    static IntPtr Prep(IntPtr db, string sql) {
-        IntPtr st;
-        int rc = sqlite3_prepare_v2(db, Z(sql), -1, out st, IntPtr.Zero);
-        if (rc != 0) throw new Exception("sqlite prepare failed: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
-        return st;
-    }
-
-    public static long MaxId(string path) {
-        IntPtr db = Open(path);
-        try {
-            IntPtr st = Prep(db, "SELECT IFNULL(MAX(Id), 0) FROM Notification");
-            try { return sqlite3_step(st) == 100 ? sqlite3_column_int64(st, 0) : 0; }
-            finally { sqlite3_finalize(st); }
-        } finally { sqlite3_close_v2(db); }
-    }
-
-    public static List<WpnRow> Since(string path, long lastId) {
-        var rows = new List<WpnRow>();
-        IntPtr db = Open(path);
-        try {
-            IntPtr st = Prep(db,
-                "SELECT n.Id, n.Payload, IFNULL(h.PrimaryId, '') FROM Notification n " +
-                "LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId " +
-                "WHERE n.Type = 'toast' AND n.Id > ?1 ORDER BY n.Id");
-            try {
-                sqlite3_bind_int64(st, 1, lastId);
-                while (sqlite3_step(st) == 100) {
-                    rows.Add(new WpnRow { Id = sqlite3_column_int64(st, 0), Payload = Col(st, 1), App = Col(st, 2) });
-                }
-            } finally { sqlite3_finalize(st); }
-        } finally { sqlite3_close_v2(db); }
-        return rows;
-    }
-}
-"@
-        }
         if (Test-Path $WpnPath) {
             $script:LastNotifId = [WpnDb]::MaxId($WpnPath)
             $NotifReady = $true
@@ -717,15 +756,43 @@ function Read-Notifications {
 
 # ---------------- system info ----------------
 $OsCaption = "Windows"
-try { $OsCaption = (Get-CimInstance Win32_OperatingSystem).Caption } catch {}
+try {
+    $cv = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" -ErrorAction Stop
+    if ($cv.ProductName) {
+        $OsCaption = [string]$cv.ProductName
+        if ($cv.CurrentBuildNumber -and [int]$cv.CurrentBuildNumber -ge 22000) {
+            $OsCaption = $OsCaption -replace '^Windows 10\b', 'Windows 11'
+        }
+        if ($OsCaption -notmatch '^Microsoft\b') { $OsCaption = "Microsoft $OsCaption" }
+    }
+} catch {}
 
 # IPv4 address of the adapter that holds the default route (the one the PC uses to reach the internet)
 function Get-LocalIp {
     try {
-        $r = Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
-        $ip = Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop |
-            Where-Object { $_.IPAddress -notlike "169.254.*" } | Select-Object -First 1 -ExpandProperty IPAddress
-        if ($ip) { return [string]$ip }
+        $sock = New-Object Net.Sockets.Socket([Net.Sockets.AddressFamily]::InterNetwork, [Net.Sockets.SocketType]::Dgram, [Net.Sockets.ProtocolType]::Udp)
+        try {
+            $sock.Connect("1.1.1.1", 53)
+            $ip = ([Net.IPEndPoint]$sock.LocalEndPoint).Address.ToString()
+            if ($ip -and $ip -notlike "169.254.*" -and $ip -ne "0.0.0.0") { return $ip }
+        } finally { $sock.Dispose() }
+    } catch {}
+    try {
+        foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($n.OperationalStatus -ne "Up" -or $n.NetworkInterfaceType -eq "Loopback" -or $n.NetworkInterfaceType -eq "Tunnel") { continue }
+            $props = $n.GetIPProperties()
+            $hasGw = $false
+            foreach ($gw in $props.GatewayAddresses) {
+                if ($gw.Address.AddressFamily -eq "InterNetwork" -and $gw.Address.ToString() -ne "0.0.0.0") { $hasGw = $true; break }
+            }
+            if (-not $hasGw) { continue }
+            foreach ($ua in $props.UnicastAddresses) {
+                if ($ua.Address.AddressFamily -eq "InterNetwork") {
+                    $s = $ua.Address.ToString()
+                    if ($s -notlike "169.254.*") { return $s }
+                }
+            }
+        }
     } catch {}
     try {
         return [string]([Net.Dns]::GetHostAddresses($env:COMPUTERNAME) |
@@ -833,14 +900,17 @@ function Get-Stats {
     }
     $script:CpuPrev = $next
 
-    $cpu = 0
-    try { $cpu = [int](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime }
-    catch { try { $cpu = [int]((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average) } catch {} }
+    $cpu = if ($CoreReady) { [TetherV2.SysInfo]::CpuPercent() } else { 0 }
 
-    $os = Get-CimInstance Win32_OperatingSystem
-    $totalGB = $os.TotalVisibleMemorySize / 1MB   # KB -> GB
-    $freeGB  = $os.FreePhysicalMemory / 1MB
-    $usedGB  = $totalGB - $freeGB
+    $totalGB = 1.0; $usedGB = 0.0
+    if ($CoreReady) {
+        $rb = [TetherV2.SysInfo]::RamBytes()
+        if ($rb[0] -gt 0) {
+            $totalGB = [double]$rb[0] / 1GB
+            $usedGB  = ([double]$rb[0] - [double]$rb[1]) / 1GB
+        }
+    }
+    $uptime = if ($CoreReady) { [TetherV2.SysInfo]::UptimeSec() } else { 0 }
 
     # network speed: bytes since the last sample
     $net = $null
@@ -855,8 +925,13 @@ function Get-Stats {
 
     $disks = @()
     try {
-        $disks = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object { $_.Size -gt 0 } | ForEach-Object {
-            [pscustomobject]@{ name = $_.DeviceID; label = [string]$_.VolumeName; used = [math]::Round(($_.Size - $_.FreeSpace) / 1GB, 1); total = [math]::Round($_.Size / 1GB, 1) }
+        $disks = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq "Fixed" -and $_.IsReady -and $_.TotalSize -gt 0 } | ForEach-Object {
+            [pscustomobject]@{
+                name  = $_.Name.TrimEnd('\')
+                label = [string]$_.VolumeLabel
+                used  = [math]::Round(($_.TotalSize - $_.TotalFreeSpace) / 1GB, 1)
+                total = [math]::Round($_.TotalSize / 1GB, 1)
+            }
         })
     } catch {}
 
@@ -864,7 +939,7 @@ function Get-Stats {
         type   = "stats"
         cpu    = [math]::Min(100, $cpu)
         ram    = [pscustomobject]@{ percent = [math]::Round($usedGB / $totalGB * 100, 1); used = [math]::Round($usedGB, 2); total = [math]::Round($totalGB, 2) }
-        uptime = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
+        uptime = $uptime
         net    = $net
         ping   = Get-PingMs
         gpu    = Get-Gpu
