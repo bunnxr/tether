@@ -23,6 +23,20 @@ export default {
       return hubFor(env, email).fetch(new Request(fwd, req));
     }
 
+    if (path === "/logout") {
+      const target = env.ACCESS_TEAM_DOMAIN && url.hostname.endsWith(".workers.dev")
+        ? `https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/logout`
+        : "/cdn-cgi/access/logout";
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: target,
+          "Set-Cookie": "CF_Authorization=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     // ================= everything else: needs a valid Access login (fails closed) =================
     if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) {
       return new Response("Access not configured: set ACCESS_TEAM_DOMAIN and ACCESS_AUD in the dashboard", { status: 500 });

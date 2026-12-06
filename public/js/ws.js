@@ -1,5 +1,5 @@
 // WebSocket connection, reconnect backoff, and incoming Hub message router
-import { $, cfg, clamp, HIST, pcs, hist, media, clips, power, discords, lastTrack, histFor, state, setSender, toast } from "./state.js";
+import { $, cfg, clamp, HIST, pcs, hist, media, clips, power, discords, lastTrack, histFor, state, armTap, setSender, toast } from "./state.js";
 import { renderStats } from "./stats.js";
 import { renderMedia, highlightNewTrack, showTrackPopup } from "./media.js";
 import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView, highlightNotif } from "./alerts.js";
@@ -157,4 +157,9 @@ export function connect() {
 export function initWs() {
   setSender(sendMsg);
   $("reconn").onclick = () => { try { ws.close(); } catch {} };
+  armTap($("signOut"), () => {
+    clearInterval(pingT);
+    if (ws) { ws.onclose = null; try { ws.close(); } catch {} }
+    location.assign("/logout");
+  });
 }
