@@ -765,6 +765,10 @@ body {
     transition: transform .38s var(--ease), font-size .35s var(--ease)
   }
 
+  .clockslot .clock:has(#h1:not([hidden])) {
+    font-size: clamp(64px, min(13vw, 34vh), 155px)
+  }
+
   .clockslot .date {
     grid-area: date;
     margin-top: 16px;
@@ -1034,12 +1038,24 @@ body {
     font-size: clamp(70px, min(14.2vw, 52vh), 195px)
   }
 
+  .clockslot .clockbox.has-teams .clock:has(#h1:not([hidden])) {
+    font-size: clamp(60px, min(12.2vw, 48vh), 165px)
+  }
+
   .clockslot .clock {
-    font-size: clamp(84px, min(17.5vw, 60vh), 240px)
+    font-size: clamp(80px, min(16.5vw, 56vh), 225px)
+  }
+
+  .clockslot .clock:has(#h1:not([hidden])) {
+    font-size: clamp(72px, min(13.8vw, 52vh), 195px)
   }
 
   .clockslot .clockbox.has-dc-tight .clock {
-    font-size: clamp(68px, min(14.5vw, 40vh), 175px)
+    font-size: clamp(66px, min(13.8vw, 40vh), 170px)
+  }
+
+  .clockslot .clockbox.has-dc-tight .clock:has(#h1:not([hidden])) {
+    font-size: clamp(60px, min(12.2vw, 38vh), 155px)
   }
 
   .clockslot .date {
