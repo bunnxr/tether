@@ -74,30 +74,97 @@
     everySecond();
   }
 
-  // ---------- audio / wake lock ----------
-  let audioCtx = null, wakeLock = null;
+  // ---------- audio / wake lock (with iOS silent-video fallback) ----------
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const NOSLEEP_MP4 = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAJYbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAeR0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAGAbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAD6AAAA+hVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABK21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAOtzdGJsAAAAg3N0c2QAAAAAAAAAAQAAAHNhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAAHWF2Y0MBQoAK/+EABmdCgAr7iAEABGjOOIAAAAAYc3R0cwAAAAAAAAABAAAAAQAAA+gAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAEAAAABAAAAGHN0c3oAAAAAAAAAAAAAAAEAAAGKAAAAFHN0Y28AAAAAAAAAAQAAAoAAAAGSbWRhdAAAAYZliIQIaBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA=";
+  let audioCtx = null, wakeLock = null, noSleepVid = null, wakeBusy = false, wakeInteracted = false;
+
+  function ensureNoSleepVideo() {
+    if (noSleepVid) return noSleepVid;
+    const v = document.createElement("video");
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.setAttribute("muted", "");
+    v.setAttribute("loop", "");
+    v.setAttribute("aria-hidden", "true");
+    v.playsInline = true;
+    v.muted = true;
+    v.loop = true;
+    v.disablePictureInPicture = true;
+    v.preload = "auto";
+    v.style.cssText = "position:fixed;width:1px;height:1px;left:-9px;top:-9px;opacity:0;pointer-events:none";
+    v.src = NOSLEEP_MP4;
+    v.addEventListener("play", updateWakeLabel);
+    v.addEventListener("pause", updateWakeLabel);
+    document.body.append(v);
+    noSleepVid = v;
+    return v;
+  }
+  async function wakeVideo(on) {
+    if (!on) {
+      if (noSleepVid && !noSleepVid.paused) try { noSleepVid.pause(); } catch { }
+      return false;
+    }
+    try {
+      const v = ensureNoSleepVideo();
+      if (v.paused) await v.play();
+      return !v.paused;
+    } catch { return false; }
+  }
+  function updateWakeLabel() {
+    if (!cfg.wake) { $("wlState").textContent = "Off"; return; }
+    const vidOn = !!(noSleepVid && !noSleepVid.paused);
+    if (wakeLock || vidOn) $("wlState").textContent = "On";
+    else if (isIOS || "wakeLock" in navigator) $("wlState").textContent = "Tap anywhere to keep screen on";
+    else $("wlState").textContent = "Not supported in this browser";
+  }
   function unlock() {
+    wakeInteracted = true;
     if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { }
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => { });
-    if (cfg.wake && !wakeLock) wake(true);
+    if (cfg.wake) wake(true);
   }
-  document.addEventListener("pointerdown", unlock, { capture: true });
+  ["pointerdown", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+
   async function wake(on) {
+    if (!on) {
+      if (wakeLock) { try { await wakeLock.release(); } catch { } wakeLock = null; }
+      await wakeVideo(false);
+      updateWakeLabel();
+      return;
+    }
+    if (wakeBusy) return;
+    wakeBusy = true;
     try {
-      if (on && "wakeLock" in navigator) {
-        wakeLock = await navigator.wakeLock.request("screen");
-        $("wlState").textContent = "On";
-        wakeLock.addEventListener("release", () => { wakeLock = null; $("wlState").textContent = "Paused, tap the page to resume"; });
-      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; $("wlState").textContent = "Off"; }
-      else if (on) $("wlState").textContent = "Not supported in this browser";
-      else $("wlState").textContent = "Off";
-    } catch { $("wlState").textContent = "Waiting for a tap on the page"; }
+      if ("wakeLock" in navigator && !wakeLock) {
+        try {
+          const wl = await navigator.wakeLock.request("screen");
+          wakeLock = wl;
+          wl.addEventListener("release", () => {
+            if (wakeLock === wl) wakeLock = null;
+            updateWakeLabel();
+            if (cfg.wake && document.visibilityState === "visible" && wakeInteracted) {
+              setTimeout(() => { if (cfg.wake && document.visibilityState === "visible") wake(true); }, 250);
+            }
+          });
+        } catch { }
+      }
+      if (isIOS || !("wakeLock" in navigator) || !wakeLock) {
+        await wakeVideo(true);
+      }
+    } finally {
+      wakeBusy = false;
+      updateWakeLabel();
+    }
   }
-  document.addEventListener("visibilitychange", () => {
+  function onWakeVisible() {
     if (document.visibilityState !== "visible") return;
     firstTick = true; tick();
     if (cfg.wake) wake(true);
-  });
+  }
+  document.addEventListener("visibilitychange", onWakeVisible);
+  addEventListener("pageshow", onWakeVisible);
+  addEventListener("focus", onWakeVisible);
   function beep() {
     if (!audioCtx) return;
     const t = audioCtx.currentTime;
