@@ -955,10 +955,10 @@ body {
     margin-bottom: clamp(6px, 2.2vh, 12px)
   }
 
-  /* clock screen: the clock takes the larger share of the width (width is what limits it) */
+  /* clock screen: balance clock and stat graphs so sparklines stay wide and legible */
   .clockslot .clockbox {
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-    column-gap: clamp(16px, 3.5vw, 40px)
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    column-gap: clamp(14px, 2.5vw, 30px)
   }
 
   .clockslot .clock {
@@ -981,8 +981,12 @@ body {
   .clockslot .sr {
     flex: 1 1 0;
     max-height: 64px;
-    grid-template-columns: clamp(40px, 5.6vw, 56px) clamp(72px, 10vw, 110px) minmax(0, 1fr) clamp(80px, 11vw, 120px);
-    gap: clamp(8px, 1.2vw, 14px)
+    grid-template-columns: clamp(36px, 4.6vw, 48px) clamp(58px, 8.2vw, 90px) minmax(64px, 1fr) clamp(68px, 9.2vw, 106px);
+    gap: clamp(6px, 0.9vw, 10px)
+  }
+
+  .clockslot .sr.net .sv {
+    font-size: clamp(13px, 1.95vw, 21px)
   }
 
   .clockslot .sk {
@@ -1003,7 +1007,7 @@ body {
   }
 
   .clockslot .ss {
-    height: clamp(20px, 7vh, 34px)
+    height: clamp(24px, 8vh, 38px)
   }
 
   .clockslot .ipv {
@@ -1011,7 +1015,7 @@ body {
   }
 
   .clockslot .ipr {
-    grid-template-columns: clamp(40px, 5.6vw, 56px) minmax(0, 1fr)
+    grid-template-columns: clamp(36px, 4.6vw, 48px) minmax(0, 1fr)
   }
 
   /* Now playing */

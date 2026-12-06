@@ -78,10 +78,14 @@ export function drawChart(canvas, series, max) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, hgt);
-  const top = 3, bot = hgt - 1, Y = (v) => bot - Math.min(1, v / max) * (bot - top);
-  const step = (w - 4) / (HIST - 1);
+  const top = 4, bot = hgt - 3, Y = (v) => bot - Math.min(1, Math.max(0, v) / max) * (bot - top);
+  ctx.strokeStyle = varOf(document.body, "--hair") || "rgba(255,255,255,.06)";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(2, bot); ctx.lineTo(w - 2, bot); ctx.stroke();
   for (const { data, color } of series) {
     if (data.length < 2) continue;
+    const span = Math.max(12, Math.min(HIST, data.length));
+    const step = (w - 6) / (span - 1);
     const pts = data.map((v, i) => [w - 3 - (data.length - 1 - i) * step, Y(v)]);
     const path = () => {
       ctx.moveTo(pts[0][0], pts[0][1]);
@@ -91,13 +95,14 @@ export function drawChart(canvas, series, max) {
       }
     };
     const g = ctx.createLinearGradient(0, top, 0, bot);
-    g.addColorStop(0, color + "45");
-    g.addColorStop(1, color + "00");
+    g.addColorStop(0, color + "55");
+    g.addColorStop(1, color + "04");
     ctx.beginPath(); path(); ctx.lineTo(pts[pts.length - 1][0], bot); ctx.lineTo(pts[0][0], bot); ctx.closePath();
     ctx.fillStyle = g; ctx.fill();
-    ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.beginPath(); path(); ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.stroke();
     const [ex, ey] = pts[pts.length - 1];
-    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(ex, ey, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color + "33"; ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(ex, ey, 2.4, 0, Math.PI * 2); ctx.fill();
   }
 }
 
