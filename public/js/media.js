@@ -132,7 +132,7 @@ function drawWave(now) {
   const c = $("npWave"), w = c.clientWidth, h = c.clientHeight;
   const st = media.get(state.current), np = st && st.np;
   if (!w || !h || !np || !(np.dur > 0) || document.hidden) return;
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const dpr = Math.min(reduced ? 2 : 3, window.devicePixelRatio || 1);
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
     c.width = Math.round(w * dpr);
     c.height = Math.round(h * dpr);
@@ -220,7 +220,7 @@ function drawWave(now) {
   ctx.fillStyle = acc;
   ctx.beginPath(); ctx.arc(x, barY, thumbR, 0, Math.PI * 2); ctx.fill();
 
-  if (np.playing || Math.abs(waveAmp - targetAmp) > 0.005 || Math.abs(scrubEase - targetScrub) > 0.005 || scrub != null) {
+  if ((!reduced && (np.playing || Math.abs(waveAmp - targetAmp) > 0.005 || Math.abs(scrubEase - targetScrub) > 0.005)) || scrub != null) {
     waveRaf = requestAnimationFrame(drawWave);
   }
 }

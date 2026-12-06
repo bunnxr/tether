@@ -73,7 +73,7 @@ export function renderStats() {
 export function drawChart(canvas, series, max) {
   const w = canvas.clientWidth, hgt = canvas.clientHeight;
   if (!w || !hgt) return;
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const dpr = Math.min(reduced ? 2 : 3, window.devicePixelRatio || 1);
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(hgt * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(hgt * dpr);

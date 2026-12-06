@@ -9,14 +9,22 @@ export const el = (tag, cls, text) => {
 };
 export const vis = (node, on) => node.toggleAttribute("hidden", !on);
 export const varOf = (node, name) => getComputedStyle(node).getPropertyValue(name).trim();
-export const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sysReduced = matchMedia("(prefers-reduced-motion: reduce)");
+export let reduced = false;
 export const clamp = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 
 // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
-export const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", split: 50, songAlert: "popup" };
+export const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", eco: false, split: 50, songAlert: "popup" };
 export let cfg = { ...defaults };
 try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
 export const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch {} };
+
+export function syncMotion() {
+  reduced = !!(cfg.eco || sysReduced.matches);
+  document.documentElement.dataset.eco = cfg.eco ? "1" : "0";
+}
+syncMotion();
+if (sysReduced.addEventListener) sysReduced.addEventListener("change", syncMotion);
 
 // what was last synced per PC, so Sync knows which side changed since
 export let clipSync = {};

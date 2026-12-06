@@ -1,5 +1,5 @@
 // Tether web UI entry point: wires modules, applies initial state, and connects to the Hub
-import { $, cfg, state } from "./state.js";
+import { $, cfg, state, syncMotion } from "./state.js";
 import { initWake, wake } from "./wake.js";
 import { setNavHooks, initNav, paintAllSegs } from "./nav.js";
 import { tick, startClock } from "./clock.js";
@@ -30,6 +30,13 @@ setNavHooks({
     tick();
     renderNotifs();
     renderStats();
+  },
+  onEcoToggle: () => {
+    syncMotion();
+    state.firstTick = true;
+    tick();
+    startWave();
+    drawCharts();
   },
 });
 

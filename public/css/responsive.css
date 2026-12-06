@@ -157,6 +157,22 @@
   }
 }
 
+:root[data-eco="1"] *,
+:root[data-eco="1"] *::before,
+:root[data-eco="1"] *::after {
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important
+}
+
+:root[data-eco="1"] nav,
+:root[data-eco="1"] .psearch,
+:root[data-eco="1"] .toast {
+  background: var(--solid)
+}
+
 /* ---------- no outlines ----------
    Panels, tiles and controls are told apart by their fill, not by a border line. Buttons sit one
    step lighter than the card under them; hover and press go one step further. */

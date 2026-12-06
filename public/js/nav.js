@@ -14,6 +14,7 @@ let hooks = {
   applyTheme: () => {},
   onWakeToggle: () => {},
   onTimeFormatChange: () => {},
+  onEcoToggle: () => {},
 };
 
 export function setNavHooks(h) { hooks = { ...hooks, ...h }; }
@@ -179,6 +180,7 @@ export function initNav() {
         if (key === "wake") hooks.onWakeToggle(cfg.wake);
         if (key === "h24") hooks.onTimeFormatChange();
         if (key === "theme") hooks.applyTheme();
+        if (key === "eco") hooks.onEcoToggle();
       } else {
         state.sortBy = b.dataset.v;
         hooks.renderProcs();
