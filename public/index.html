@@ -148,7 +148,10 @@
       <div class="home">
         <div class="col1">
           <div class="sect" id="launchWrap">
-          <h2>Launch</h2>
+          <div class="head">
+            <h2>Launch</h2>
+            <button class="btn sm" id="editLaunch" type="button" hidden>Edit</button>
+          </div>
           <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
           </div>
         </div>
@@ -372,6 +375,48 @@
       <button class="btn" id="apAsk" type="button">Ask on PC</button>
       <button class="btn allow" id="apAllow" type="button">Allow</button>
       <button class="btn allow1h" id="apAllow1h" type="button">Allow 1 hr</button>
+    </div>
+  </div>
+</div>
+
+<div class="pcpop" id="launchPop" hidden role="dialog" aria-modal="true" aria-labelledby="lpTitle">
+  <div class="pcpop-card launch">
+    <div class="pcpop-head">
+      <div class="pcpop-meta">
+        <b id="lpTitle">Launch buttons</b>
+        <small>5 × 2 grid (up to 10 buttons)</small>
+      </div>
+      <span class="lpcount" id="lpCount">0 / 10</span>
+      <button class="pcpop-x" id="lpClose" type="button" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="lpsec">
+      <div class="lpsec-h"><span>Active buttons</span><button class="btn sm" id="lpReset" type="button">Defaults</button></div>
+      <div class="lplist" id="lpActive"></div>
+    </div>
+
+    <div class="lpsec">
+      <div class="lpsec-h"><span>Add preset</span></div>
+      <div class="lppresets" id="lpPresets"></div>
+    </div>
+
+    <div class="lpsec">
+      <div class="lpsec-h">
+        <span>Custom website</span>
+        <button class="btn sm" id="lpSiteTog" type="button">+ Website</button>
+      </div>
+      <form class="lpsite" id="lpSiteForm" hidden>
+        <input type="text" id="lpSiteName" placeholder="Button name (e.g. YouTube)" maxlength="30" autocomplete="off">
+        <input type="text" id="lpSiteUrl" placeholder="Website URL (e.g. youtube.com)" maxlength="400" autocomplete="off" inputmode="url">
+        <button class="btn sm pri" id="lpSiteAdd" type="submit">Add website button</button>
+      </form>
+    </div>
+
+    <div class="pcpop-foot">
+      <button class="btn" id="lpCancel" type="button">Cancel</button>
+      <button class="btn pri" id="lpSave" type="button">Save</button>
     </div>
   </div>
 </div>

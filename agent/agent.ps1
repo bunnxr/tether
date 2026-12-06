@@ -41,7 +41,7 @@ $ShutdownDelay = 30     # seconds before a restart / shut down, so it can still 
 
 # open = app / folder / file / URL / ms-settings: URI (Start-Process)
 # run + args = exact program and arguments
-$Actions = @(
+$DefaultActions = @(
     @{ id = "explorer";  label = "Explorer";   open = "explorer.exe" }
     @{ id = "browser";   label = "Browser";    browser = $true }
     @{ id = "calc";      label = "Calculator"; open = "calc.exe" }
@@ -49,6 +49,23 @@ $Actions = @(
     @{ id = "downloads"; label = "Downloads";  open = "$env:USERPROFILE\Downloads" }
     @{ id = "settings";  label = "Settings";   open = "ms-settings:" }
 )
+$PresetCatalog = @{
+    explorer   = @{ id = "explorer";   label = "Explorer";    open = "explorer.exe" }
+    browser    = @{ id = "browser";    label = "Browser";     browser = $true }
+    chrome     = @{ id = "chrome";     label = "Chrome";      app = "chrome" }
+    edge       = @{ id = "edge";       label = "Edge";        app = "edge" }
+    discord    = @{ id = "discord";    label = "Discord";     app = "discord" }
+    teams      = @{ id = "teams";      label = "Teams";       app = "teams" }
+    outlook    = @{ id = "outlook";    label = "Outlook";     app = "outlook" }
+    gmail      = @{ id = "gmail";      label = "Gmail";       url = "https://mail.google.com" }
+    screenshot = @{ id = "screenshot"; label = "Screenshot";  hotkey = "winshifts" }
+    tray       = @{ id = "tray";       label = "Hide / Tray"; tray = $true }
+    calc       = @{ id = "calc";       label = "Calculator";  open = "calc.exe" }
+    notepad    = @{ id = "notepad";    label = "Notepad";     open = "notepad.exe" }
+    downloads  = @{ id = "downloads";  label = "Downloads";   open = "$env:USERPROFILE\Downloads" }
+    settings   = @{ id = "settings";   label = "Settings";    open = "ms-settings:" }
+}
+$Actions = @($DefaultActions)
 # ========================================================
 
 $ErrorActionPreference = "Stop"
@@ -93,6 +110,12 @@ namespace __NS__ {
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
         [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
         [DllImport("kernel32.dll")] static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 pe);
         [DllImport("kernel32.dll")] static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 pe);
@@ -224,6 +247,130 @@ namespace __NS__ {
                     SendMessage(h, 0x0080, new IntPtr(1), _hBig);
                 }
             } catch {}
+        }
+
+        static IntPtr _hostHwnd = IntPtr.Zero;
+        static System.Windows.Forms.NotifyIcon _trayIcon;
+        static System.Windows.Forms.ApplicationContext _trayCtx;
+        static System.Windows.Forms.Control _trayMarshal;
+        static Thread _trayThread;
+        static readonly object _trayLock = new object();
+        static string _trayDir = "";
+        public static volatile bool TrayExitRequested = false;
+
+        static IntPtr ResolveHostWindow(bool findWt) {
+            if (_hostHwnd != IntPtr.Zero) return _hostHwnd;
+            var targets = TargetWindows(findWt);
+            IntPtr cw = GetConsoleWindow();
+            for (int i = targets.Count - 1; i >= 0; i--) {
+                if (targets[i] != IntPtr.Zero && targets[i] != cw) {
+                    _hostHwnd = targets[i];
+                    return _hostHwnd;
+                }
+            }
+            if (cw != IntPtr.Zero) _hostHwnd = cw;
+            return _hostHwnd;
+        }
+        public static bool IsHostVisible(bool findWt) {
+            IntPtr h = ResolveHostWindow(findWt);
+            return h != IntPtr.Zero && IsWindowVisible(h);
+        }
+        public static void SetHostVisible(bool findWt, bool show) {
+            IntPtr h = ResolveHostWindow(findWt);
+            if (h == IntPtr.Zero) return;
+            if (show) {
+                ShowWindow(h, IsIconic(h) ? 9 : 5);
+                BringWindowToTop(h);
+                SetForegroundWindow(h);
+            } else {
+                ShowWindow(h, 0);
+            }
+        }
+        public static void EnsureTray(bool findWt, string dataDir) {
+            lock (_trayLock) {
+                if (!string.IsNullOrEmpty(dataDir)) _trayDir = dataDir;
+                if (_trayThread != null && _trayThread.IsAlive) return;
+                var ready = new ManualResetEventSlim(false);
+                _trayThread = new Thread(() => {
+                    IntPtr hIco = IntPtr.Zero;
+                    try {
+                        var marshal = new System.Windows.Forms.Control();
+                        var unused = marshal.Handle;
+                        var ni = new System.Windows.Forms.NotifyIcon();
+                        using (var bmp = RenderFavicon(32)) {
+                            hIco = bmp.GetHicon();
+                            ni.Icon = Icon.FromHandle(hIco);
+                        }
+                        ni.Text = "tether by bunnxr";
+                        var menu = new System.Windows.Forms.ContextMenuStrip();
+                        var toggleItem = new System.Windows.Forms.ToolStripMenuItem("Show Tether");
+                        var folderItem = new System.Windows.Forms.ToolStripMenuItem("Open Tether folder");
+                        var exitItem = new System.Windows.Forms.ToolStripMenuItem("Exit Tether");
+                        menu.Opening += (s, e) => {
+                            toggleItem.Text = IsHostVisible(findWt) ? "Hide Tether" : "Show Tether";
+                        };
+                        toggleItem.Click += (s, e) => { SetHostVisible(findWt, !IsHostVisible(findWt)); };
+                        folderItem.Click += (s, e) => {
+                            try { if (!string.IsNullOrEmpty(_trayDir)) Process.Start("explorer.exe", _trayDir); } catch { }
+                        };
+                        exitItem.Click += (s, e) => {
+                            TrayExitRequested = true;
+                            SetHostVisible(findWt, true);
+                            try { ni.Visible = false; } catch { }
+                            try { if (_trayCtx != null) _trayCtx.ExitThread(); } catch { }
+                        };
+                        menu.Items.Add(toggleItem);
+                        menu.Items.Add(folderItem);
+                        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                        menu.Items.Add(exitItem);
+                        ni.ContextMenuStrip = menu;
+                        ni.DoubleClick += (s, e) => { SetHostVisible(findWt, !IsHostVisible(findWt)); };
+                        ni.Visible = true;
+                        _trayMarshal = marshal;
+                        _trayIcon = ni;
+                        _trayCtx = new System.Windows.Forms.ApplicationContext();
+                        ready.Set();
+                        System.Windows.Forms.Application.Run(_trayCtx);
+                    } catch {
+                        try { ready.Set(); } catch { }
+                    } finally {
+                        try {
+                            if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); _trayIcon = null; }
+                        } catch { }
+                        if (hIco != IntPtr.Zero) { try { DestroyIcon(hIco); } catch { } }
+                        try { if (_trayMarshal != null) { _trayMarshal.Dispose(); _trayMarshal = null; } } catch { }
+                        _trayCtx = null;
+                    }
+                });
+                _trayThread.SetApartmentState(ApartmentState.STA);
+                _trayThread.IsBackground = true;
+                _trayThread.Start();
+                ready.Wait(2000);
+                ready.Dispose();
+            }
+        }
+        public static int ToggleTray(bool findWt, string dataDir) {
+            IntPtr h = ResolveHostWindow(findWt);
+            if (h == IntPtr.Zero) return 0;
+            EnsureTray(findWt, dataDir);
+            if (IsWindowVisible(h)) {
+                SetHostVisible(findWt, false);
+                return 1;
+            } else {
+                SetHostVisible(findWt, true);
+                return 2;
+            }
+        }
+        public static void StopTray() {
+            lock (_trayLock) {
+                try {
+                    if (_trayIcon != null) _trayIcon.Visible = false;
+                    if (_trayMarshal != null && _trayMarshal.IsHandleCreated && _trayCtx != null) {
+                        var ctx = _trayCtx;
+                        _trayMarshal.BeginInvoke(new Action(() => { try { ctx.ExitThread(); } catch { } }));
+                    }
+                } catch { }
+            }
         }
 
         public static string[] BrailleLogo() {
@@ -381,6 +528,15 @@ namespace __NS__ {
                 return true;
             }, IntPtr.Zero);
             return list.ToArray();
+        }
+        public static void SendWinShiftS() {
+            keybd_event(0x5B, 0x5B, 1, UIntPtr.Zero);
+            keybd_event(0xA0, 0x2A, 0, UIntPtr.Zero);
+            keybd_event(0x53, 0x1F, 0, UIntPtr.Zero);
+            Thread.Sleep(60);
+            keybd_event(0x53, 0x1F, 2, UIntPtr.Zero);
+            keybd_event(0xA0, 0x2A, 2, UIntPtr.Zero);
+            keybd_event(0x5B, 0x5B, 3, UIntPtr.Zero);
         }
         public static void UnlockForeground() {
             keybd_event(0x87, 0, 0, UIntPtr.Zero); keybd_event(0x87, 0, 2, UIntPtr.Zero);
@@ -1262,12 +1418,12 @@ try {
                 try { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
             }
             $coreSrc = $CoreCs.Replace("__NS__", $CoreNs)
-            Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
             try {
-                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes -OutputAssembly $CoreDll
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes -OutputAssembly $CoreDll
                 [void][Reflection.Assembly]::LoadFrom($CoreDll)
             } catch {
-                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
             }
         }
     }
@@ -1408,7 +1564,31 @@ function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 # ---------------- agent settings: owner email, power controls, clipboard sync ----------------
 # Saved in config.json. Only "off" choices are stored (powerOff / clipOff), so new features default on;
 # older versions wrote "power", which is ignored.
-$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false; discordOff = $false; approvalsOff = $false }
+function ConvertTo-ActionList($rawList) {
+    $out = New-Object System.Collections.Generic.List[object]
+    foreach ($item in @($rawList)) {
+        if (-not $item) { continue }
+        $aid = ([string]$item.id).Trim()
+        if (-not $aid) { continue }
+        if ($aid.Length -gt 40) { $aid = $aid.Substring(0, 40) }
+        $lbl = ([string]$item.label).Trim()
+        if ($lbl.Length -gt 40) { $lbl = $lbl.Substring(0, 40) }
+        $url = ([string]$item.url).Trim()
+        if ($PresetCatalog.ContainsKey($aid)) {
+            $p = @{}
+            foreach ($k in $PresetCatalog[$aid].Keys) { $p[$k] = $PresetCatalog[$aid][$k] }
+            if ($lbl) { $p.label = $lbl }
+            [void]$out.Add($p)
+        } elseif ($url -and $url -match '^https?://') {
+            if ($url.Length -gt 500) { $url = $url.Substring(0, 500) }
+            [void]$out.Add(@{ id = $aid; label = $(if ($lbl) { $lbl } else { "Website" }); kind = "site"; url = $url })
+        }
+        if ($out.Count -ge 10) { break }
+    }
+    return @($out.ToArray())
+}
+
+$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false; discordOff = $false; approvalsOff = $false; actions = $null }
 if (Test-Path $ConfigFile) {
     try {
         $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
@@ -1417,6 +1597,17 @@ if (Test-Path $ConfigFile) {
         if ($c.clipOff) { $Config.clipOff = $true }
         if ($c.discordOff) { $Config.discordOff = $true }
         if ($c.approvalsOff) { $Config.approvalsOff = $true }
+        if ($c.PSObject.Properties["actions"] -and $null -ne $c.actions) {
+            $Config.actions = @(ConvertTo-ActionList $c.actions | ForEach-Object {
+                $obj = [pscustomobject]@{ id = $_.id; label = $_.label }
+                if ($_.url -and $_.kind -eq "site") {
+                    $obj | Add-Member -NotePropertyName kind -NotePropertyValue "site"
+                    $obj | Add-Member -NotePropertyName url  -NotePropertyValue $_.url
+                }
+                $obj
+            })
+            $Actions = @(ConvertTo-ActionList $Config.actions)
+        }
     } catch {}
 }
 $EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
@@ -1696,7 +1887,14 @@ function Get-Hello {
             ip      = Get-LocalIp
             power   = $AllowPower
             caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady); discord = ($DiscordEnabled -and $DcPipeReady -and [bool]$script:DcClientId); teams = ($script:T_Teams -ne $null) }
-            actions = @($Actions | ForEach-Object { [pscustomobject]@{ id = $_.id; label = $_.label } })
+            actions = @($Actions | ForEach-Object {
+                $o = [pscustomobject]@{ id = $_.id; label = $_.label }
+                if ($_.kind -eq "site" -and $_.url) {
+                    $o | Add-Member -NotePropertyName kind -NotePropertyValue "site"
+                    $o | Add-Member -NotePropertyName url  -NotePropertyValue $_.url
+                }
+                $o
+            })
         }
     }
 }
@@ -2447,15 +2645,207 @@ function Show-Launched($before, $proc) {
     }
 }
 
-function Invoke-Launch([string]$id) {
-    if ($id -eq "chrome") { $id = "browser" }
+function Find-AppExe([string[]]$exeNames, [string[]]$extraPaths) {
+    foreach ($en in $exeNames) {
+        foreach ($rk in @(
+            "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$en",
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$en"
+        )) {
+            try {
+                $v = (Get-ItemProperty $rk -ErrorAction SilentlyContinue).'(default)'
+                if ($v) {
+                    $p = [Environment]::ExpandEnvironmentVariables(([string]$v).Trim().Trim('"'))
+                    if ($p -and (Test-Path $p)) { return $p }
+                }
+            } catch {}
+        }
+    }
+    foreach ($ep in $extraPaths) {
+        if ($ep -and (Test-Path $ep)) { return $ep }
+    }
+    return ""
+}
+
+function Open-AppsFolderMatch([string[]]$patterns) {
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        $folder = $shell.NameSpace("shell:AppsFolder")
+        if (-not $folder) { return $false }
+        foreach ($pat in $patterns) {
+            foreach ($it in $folder.Items()) {
+                $nm = [string]$it.Name
+                $pt = [string]$it.Path
+                if ($nm -like $pat -or $pt -like $pat) {
+                    $it.InvokeVerb("open")
+                    return $true
+                }
+            }
+        }
+    } catch {}
+    return $false
+}
+
+function Open-BrowserUrl([string]$url, $before) {
+    if ($url -notmatch '^https?://') { throw "Invalid website URL" }
+    $b = Get-DefaultBrowser
+    $procName = if ($b.exe) { [System.IO.Path]::GetFileNameWithoutExtension($b.exe) } else { "" }
+    $wasOpen = $false
+    if ($NativeReady -and $procName) { $wasOpen = $script:T_Native::FocusProcessWindow($procName) }
+    $arg = '"' + ($url -replace '"', '%22') + '"'
+    if ($b.exe -and (Test-Path $b.exe)) {
+        $proc = Start-Process -FilePath $b.exe -ArgumentList $arg -PassThru
+    } else {
+        $proc = Start-Process -FilePath $url -PassThru
+    }
+    if ($NativeReady) {
+        if ($wasOpen -and $procName) {
+            Start-Sleep -Milliseconds 120
+            [void]$script:T_Native::FocusProcessWindow($procName)
+        } else {
+            Show-Launched $before $proc
+        }
+    }
+    return $b.label
+}
+
+function Open-DesktopApp([string]$app, $before) {
+    switch ($app) {
+        "chrome" {
+            if ($NativeReady -and $script:T_Native::FocusProcessWindow("chrome")) { return @($true, "Focused Chrome") }
+            $exe = Find-AppExe @("chrome.exe") @(
+                "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+                "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+            )
+            $proc = if ($exe) { Start-Process -FilePath $exe -PassThru } else { Start-Process -FilePath "chrome.exe" -PassThru }
+            if ($NativeReady) { Show-Launched $before $proc }
+            return @($true, "Launched Chrome")
+        }
+        "edge" {
+            if ($NativeReady -and $script:T_Native::FocusProcessWindow("msedge")) { return @($true, "Focused Edge") }
+            $exe = Find-AppExe @("msedge.exe") @(
+                "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+                "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+                "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
+            )
+            $proc = if ($exe) { Start-Process -FilePath $exe -PassThru } else { Start-Process -FilePath "microsoft-edge:" -PassThru }
+            if ($NativeReady) { Show-Launched $before $proc }
+            return @($true, "Launched Edge")
+        }
+        "discord" {
+            if ($NativeReady -and $script:T_Native::FocusProcessWindow("Discord")) { return @($true, "Focused Discord") }
+            $upd = "$env:LOCALAPPDATA\Discord\Update.exe"
+            if (Test-Path $upd) {
+                $proc = Start-Process -FilePath $upd -ArgumentList "--processStart", "Discord.exe" -PassThru
+            } else {
+                $exe = Get-ChildItem -Path "$env:LOCALAPPDATA\Discord\app-*\Discord.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+                if ($exe) { $proc = Start-Process -FilePath $exe.FullName -PassThru }
+                elseif (-not (Open-AppsFolderMatch @("*Discord*"))) { $proc = Start-Process -FilePath "discord:" -PassThru }
+            }
+            if ($NativeReady) { Show-Launched $before $proc }
+            return @($true, "Launched Discord")
+        }
+        "teams" {
+            foreach ($pn in @("ms-teams", "Teams")) {
+                if ($NativeReady -and $script:T_Native::FocusProcessWindow($pn)) { return @($true, "Focused Teams") }
+            }
+            $newExe = "$env:LOCALAPPDATA\Microsoft\WindowsApps\ms-teams.exe"
+            $clsUpd = "$env:LOCALAPPDATA\Microsoft\Teams\Update.exe"
+            if (Open-AppsFolderMatch @("*MSTeams*", "Microsoft Teams*")) {
+                $proc = $null
+            } elseif (Test-Path $newExe) {
+                $proc = Start-Process -FilePath $newExe -PassThru
+            } elseif (Test-Path $clsUpd) {
+                $proc = Start-Process -FilePath $clsUpd -ArgumentList "--processStart", "Teams.exe" -PassThru
+            } else {
+                $proc = Start-Process -FilePath "msteams:" -PassThru
+            }
+            if ($NativeReady) { Show-Launched $before $proc }
+            return @($true, "Launched Teams")
+        }
+        "outlook" {
+            foreach ($pn in @("olk", "OUTLOOK")) {
+                if ($NativeReady -and $script:T_Native::FocusProcessWindow($pn)) { return @($true, "Focused Outlook") }
+            }
+            $exe = Find-AppExe @("OUTLOOK.EXE", "olk.exe") @(
+                "$env:LOCALAPPDATA\Microsoft\WindowsApps\olk.exe",
+                "$env:ProgramFiles\Microsoft Office\root\Office16\OUTLOOK.EXE",
+                "${env:ProgramFiles(x86)}\Microsoft Office\root\Office16\OUTLOOK.EXE"
+            )
+            if ($exe) {
+                $proc = Start-Process -FilePath $exe -PassThru
+            } elseif (Open-AppsFolderMatch @("*Outlook*")) {
+                $proc = $null
+            } else {
+                $proc = Start-Process -FilePath "ms-outlook:" -PassThru
+            }
+            if ($NativeReady) { Show-Launched $before $proc }
+            return @($true, "Launched Outlook")
+        }
+        default {
+            return @($false, "Unknown app '$app'")
+        }
+    }
+}
+
+function Invoke-ActionsSet([string]$jsonText, $ws) {
+    try {
+        if (-not $jsonText) { return @($false, "Missing actions payload") }
+        $raw = $jsonText | ConvertFrom-Json
+        if ($raw -eq "reset") {
+            $Config.actions = $null
+            $script:Actions = @($DefaultActions)
+        } else {
+            $parsed = ConvertTo-ActionList $raw
+            $Config.actions = @($parsed | ForEach-Object {
+                $o = [pscustomobject]@{ id = $_.id; label = $_.label }
+                if ($_.kind -eq "site" -and $_.url) {
+                    $o | Add-Member -NotePropertyName kind -NotePropertyValue "site"
+                    $o | Add-Member -NotePropertyName url  -NotePropertyValue $_.url
+                }
+                $o
+            })
+            $script:Actions = @($parsed)
+        }
+        Save-Config
+        if ($ws) { Send-Json $ws (Get-Hello) }
+        return @($true, "Saved $($script:Actions.Count) buttons")
+    } catch {
+        return @($false, "Save buttons failed: $($_.Exception.Message)")
+    }
+}
+
+function Invoke-Launch([string]$id, [string]$urlArg = "", [string]$labelArg = "") {
     $a = $Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
+    if (-not $a -and $PresetCatalog.ContainsKey($id)) { $a = $PresetCatalog[$id] }
+    if (-not $a -and $urlArg -and $urlArg -match '^https?://') {
+        $a = @{ id = $id; label = $(if ($labelArg) { $labelArg } else { "Website" }); kind = "site"; url = $urlArg }
+    }
     if (-not $a) { return @($false, "Unknown action '$id'") }
     $lbl = [string]$a.label
     try {
         $before = @(); $proc = $null
         if ($NativeReady) { $before = $script:T_Native::TopWindows(); $script:T_Native::UnlockForeground() }
-        if ($a.browser) {
+        if ($a.tray) {
+            if (-not $CoreReady) { return @($false, "Window control unavailable") }
+            $r = $script:T_Shell::ToggleTray([bool]$env:WT_SESSION, $Dir)
+            if ($r -eq 1) { return @($true, "Hidden to tray") }
+            if ($r -eq 2) { return @($true, "Window restored") }
+            return @($false, "Could not toggle window visibility")
+        }
+        elseif ($a.hotkey -eq "winshifts") {
+            if (-not $NativeReady) { return @($false, "Keyboard helper unavailable") }
+            $script:T_Native::SendWinShiftS()
+            return @($true, "Screenshot triggered")
+        }
+        elseif ($a.url) {
+            $bLbl = Open-BrowserUrl ([string]$a.url) $before
+            return @($true, "Opened $lbl in $bLbl")
+        }
+        elseif ($a.app) {
+            return (Open-DesktopApp ([string]$a.app) $before)
+        }
+        elseif ($a.browser) {
             $b = Get-DefaultBrowser
             $lbl = $b.label
             $procName = if ($b.exe) { [System.IO.Path]::GetFileNameWithoutExtension($b.exe) } else { "" }
@@ -2469,7 +2859,7 @@ function Invoke-Launch([string]$id) {
         elseif ($a.run) {
             if ($a.args) { $proc = Start-Process -FilePath $a.run -ArgumentList $a.args -PassThru } else { $proc = Start-Process -FilePath $a.run -PassThru }
         }
-        else { return @($false, "Action '$id' has no open or run") }
+        else { return @($false, "Action '$id' has no target") }
         if ($NativeReady) { Show-Launched $before $proc }
         return @($true, "Launched $lbl")
     } catch {
@@ -2588,7 +2978,8 @@ function Handle-Message($ws, [string]$text) {
         "cmd" {
             $res = $null; $after = $null; $quiet = $false
             switch ($m.cmd) {
-                "launch"   { $res = Invoke-Launch $m.id }
+                "launch"      { $res = Invoke-Launch ([string]$m.id) ([string]$m.text) ([string]$m.name) }
+                "actions-set" { $res = Invoke-ActionsSet ([string]$m.text) $ws }
                 "kill"     { $res = Invoke-Kill $m.pid $m.name ([bool]$m.on) ([string]$m.text) }
                 "media"    { $res = Invoke-Media ([string]$m.action) $m.value; $quiet = $res[0]; Request-MediaUpdate 450 }
                 "volume"   { $res = Invoke-Audio "volume" $m.value; $quiet = $res[0]; Request-MediaUpdate 150 }
@@ -2868,6 +3259,7 @@ function Start-Session($ws) {
     $lastMediaKey = ""; $lastMediaSent = [DateTime]::MinValue
 
     while ($ws.State -eq [Net.WebSockets.WebSocketState]::Open -and -not $script:Stopping) {
+        if ($CoreReady -and $script:T_Shell::TrayExitRequested) { $script:Stopping = $true; break }
         if (-not $recv) { $recv = $ws.ReceiveAsync($seg, [Threading.CancellationToken]::None) }
         if ($recv.Wait(75)) {
             $r = $recv.Result
@@ -3000,6 +3392,7 @@ try {
     }
 } finally {
     Reset-BannerPin
+    if ($CoreReady) { try { $script:T_Shell::StopTray() } catch {} }
     if ($script:HookReady) { $script:T_Hook::Stop() }
     if (Test-Path $HookCfgFile) { try { Remove-Item $HookCfgFile -Force } catch {} }
 }

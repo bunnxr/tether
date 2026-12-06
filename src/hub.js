@@ -243,7 +243,14 @@ function sanitizeApproval(pc, req) {
 function sanitizeInfo(info) {
   info = info && typeof info === "object" ? info : {};
   const list = Array.isArray(info.actions) ? info.actions : info.actions ? [info.actions] : [];
-  const actions = list.slice(0, 40).map((a) => ({ id: str(a && a.id, 40), label: str(a && a.label, 40) })).filter((a) => a.id);
+  const actions = list.slice(0, 40).map((a) => {
+    const out = { id: str(a && a.id, 40), label: str(a && a.label, 40) };
+    const kind = str(a && a.kind, 20);
+    const url = str(a && a.url, 500);
+    if (kind) out.kind = kind;
+    if (url) out.url = url;
+    return out;
+  }).filter((a) => a.id);
   const caps = info.caps && typeof info.caps === "object" ? info.caps : {};
   return {
     host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), ip: str(info.ip, 45),

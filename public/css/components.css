@@ -591,11 +591,12 @@ input[type=range]::-moz-range-thumb {
   background: var(--thumb)
 }
 
-/* ---------- launch (text only) ---------- */
+/* ---------- launch (5x2 grid, text only) ---------- */
 .acts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: minmax(76px, 1fr);
+  gap: 8px
 }
 
 .act {
@@ -604,15 +605,15 @@ input[type=range]::-moz-range-thumb {
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
-  height: 84px;
-  padding: 14px 16px;
+  height: 82px;
+  padding: 12px 11px;
   overflow: hidden;
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: 15px;
   color: var(--ink);
   transition: border-color .25s, background .25s, transform .12s var(--ease)
 }
@@ -643,7 +644,7 @@ input[type=range]::-moz-range-thumb {
 
 .act .l {
   max-width: 100%;
-  font: 600 16px/1.2 var(--sans);
+  font: 600 14px/1.2 var(--sans);
   letter-spacing: -.01em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1151,6 +1152,169 @@ input[type=range]::-moz-range-thumb {
 .pcpop-foot .btn {
   min-height: 44px;
   font-size: 13.5px
+}
+
+/* ---------- launch editor popup ---------- */
+.pcpop-card.launch {
+  width: min(460px, 100%)
+}
+
+.lpcount {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: var(--surface2);
+  font: 600 11.5px/1 var(--mono);
+  color: var(--mute)
+}
+
+.lpsec {
+  margin-top: 14px
+}
+
+.lpsec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font: 600 11.5px/1.2 var(--sans);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--mute)
+}
+
+.lplist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto
+}
+
+.lprow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface2)
+}
+
+.lpmeta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px
+}
+
+.lpmeta b {
+  font: 600 13.5px/1.2 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.lpmeta small {
+  font: 400 11px/1.2 var(--mono);
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.lpacts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none
+}
+
+.lpibtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--mute);
+  font: 600 12px/1 var(--sans);
+  transition: color .15s, background .15s
+}
+
+.lpibtn:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface3)
+}
+
+.lpibtn:disabled {
+  opacity: .32;
+  cursor: default
+}
+
+.lpibtn.del:hover {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 16%, var(--surface))
+}
+
+.lppresets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px
+}
+
+.lppreset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 12.5px/1 var(--sans);
+  transition: background .15s, border-color .15s, color .15s
+}
+
+.lppreset:hover:not(:disabled) {
+  background: var(--surface2);
+  border-color: var(--border2)
+}
+
+.lppreset.on,
+.lppreset:disabled {
+  background: var(--acc-soft);
+  border-color: transparent;
+  color: var(--acc-text);
+  opacity: .75
+}
+
+.lpsite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface2)
+}
+
+.lpsite input {
+  width: 100%;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 13.5px var(--sans)
+}
+
+.lpsite input:focus {
+  outline: none;
+  border-color: var(--acc-text)
 }
 
 @keyframes popFade {
