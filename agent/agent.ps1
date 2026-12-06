@@ -273,6 +273,11 @@ namespace __NS__ {
         int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
     }
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
+    [ComImport, Guid("4e530b0a-e611-4c77-a3ac-9031d022281b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IApplicationAssociationRegistration {
+        [PreserveSig] int QueryCurrentDefault([MarshalAs(UnmanagedType.LPWStr)] string pszQuery, int atQueryType, int alQueryLevel, [MarshalAs(UnmanagedType.LPWStr)] out string ppszAssociation);
+    }
+    [ComImport, Guid("591209c7-767b-42b2-9fba-44ee4615f2c7")] class ApplicationAssociationRegistration { }
 
     public static class Native {
         static IAudioEndpointVolume Endpoint(int flow) {
@@ -318,6 +323,52 @@ namespace __NS__ {
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
         [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")] static extern uint GetWndPid(IntPtr h, out uint pid);
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryString(int flags, int str, string pszAssoc, string pszExtra, StringBuilder pszOut, ref uint pcchOut);
+
+        static string AssocExe(string assoc) {
+            if (string.IsNullOrEmpty(assoc)) return "";
+            uint n = 0;
+            AssocQueryString(0x20, 2, assoc, null, null, ref n);
+            if (n == 0) return "";
+            var sb = new StringBuilder((int)n);
+            if (AssocQueryString(0x20, 2, assoc, null, sb, ref n) != 0) return "";
+            string s = sb.ToString();
+            if (s.EndsWith("OpenWith.exe", StringComparison.OrdinalIgnoreCase)) return "";
+            return s;
+        }
+        public static string DefaultBrowser() {
+            string prog = "", exe = "";
+            try {
+                var reg = (IApplicationAssociationRegistration)(new ApplicationAssociationRegistration());
+                string p;
+                if (reg.QueryCurrentDefault("https", 1, 1, out p) == 0 && !string.IsNullOrEmpty(p) && !string.Equals(p, "Undecided", StringComparison.OrdinalIgnoreCase)) prog = p;
+                else if (reg.QueryCurrentDefault("http", 1, 1, out p) == 0 && !string.IsNullOrEmpty(p) && !string.Equals(p, "Undecided", StringComparison.OrdinalIgnoreCase)) prog = p;
+            } catch { }
+            if (!string.IsNullOrEmpty(prog)) exe = AssocExe(prog);
+            if (string.IsNullOrEmpty(exe)) exe = AssocExe("https");
+            if (string.IsNullOrEmpty(exe)) exe = AssocExe("http");
+            if (string.IsNullOrEmpty(exe)) exe = AssocExe(".html");
+            return prog + "|" + exe;
+        }
+        public static bool FocusProcessWindow(string procName) {
+            if (string.IsNullOrEmpty(procName)) return false;
+            var pids = new HashSet<uint>();
+            foreach (var p in Process.GetProcessesByName(procName)) {
+                try { pids.Add((uint)p.Id); } catch { } finally { try { p.Dispose(); } catch { } }
+            }
+            if (pids.Count == 0) return false;
+            foreach (var h in TopWindows()) {
+                uint pid = 0;
+                GetWndPid(h, out pid);
+                if (pids.Contains(pid)) {
+                    UnlockForeground();
+                    Focus(h);
+                    return true;
+                }
+            }
+            return false;
+        }
 
         public static IntPtr[] TopWindows() {
             var list = new List<IntPtr>();
@@ -1588,29 +1639,39 @@ foreach ($p in @("nvidia-smi.exe", "$env:SystemRoot\System32\nvidia-smi.exe", "$
 if ($NvSmi) { Log "GPU stats from $NvSmi" }
 
 function Get-DefaultBrowser {
-    $prog = ""
-    foreach ($scheme in @("https", "http")) {
-        foreach ($sub in @("UserChoiceLatest\ProgId", "UserChoice")) {
-            try {
-                $v = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\$scheme\$sub" -ErrorAction SilentlyContinue).ProgId
-                if ($v) { $prog = [string]$v; break }
-            } catch {}
-        }
-        if ($prog) { break }
+    $prog = ""; $exe = ""
+    if ($NativeReady) {
+        try {
+            $parts = ($script:T_Native::DefaultBrowser()) -split '\|', 2
+            if ($parts.Length -ge 1) { $prog = [string]$parts[0] }
+            if ($parts.Length -ge 2) { $exe  = [string]$parts[1] }
+        } catch {}
     }
-    $exe = ""
-    if ($prog) {
-        foreach ($root in @("HKCU:\SOFTWARE\Classes\$prog\shell\open\command", "HKLM:\SOFTWARE\Classes\$prog\shell\open\command")) {
-            try {
-                $cmd = (Get-ItemProperty $root -ErrorAction SilentlyContinue).'(default)'
-                if ($cmd) {
-                    $m = [regex]::Match([string]$cmd, '^"([^"]+)"|^(\S+)')
-                    $cand = if ($m.Groups[1].Value) { $m.Groups[1].Value } else { $m.Groups[2].Value }
-                    if ($cand) { $exe = [Environment]::ExpandEnvironmentVariables($cand); break }
+    if (-not $prog -or -not $exe) {
+        foreach ($scheme in @("https", "http")) {
+            if (-not $prog) {
+                foreach ($sub in @("UserChoiceLatest\ProgId", "UserChoice")) {
+                    try {
+                        $v = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\$scheme\$sub" -ErrorAction SilentlyContinue).ProgId
+                        if ($v) { $prog = [string]$v; break }
+                    } catch {}
                 }
-            } catch {}
+            }
+        }
+        if (-not $exe -and $prog) {
+            foreach ($root in @("HKCU:\SOFTWARE\Classes\$prog\shell\open\command", "HKLM:\SOFTWARE\Classes\$prog\shell\open\command")) {
+                try {
+                    $cmd = (Get-ItemProperty $root -ErrorAction SilentlyContinue).'(default)'
+                    if ($cmd) {
+                        $m = [regex]::Match([string]$cmd, '^"([^"]+)"|^(\S+)')
+                        $cand = if ($m.Groups[1].Value) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+                        if ($cand) { $exe = [Environment]::ExpandEnvironmentVariables($cand); break }
+                    }
+                } catch {}
+            }
         }
     }
+    if ($exe) { $exe = $exe.Trim().Trim('"') }
     $lbl = "Browser"
     $hint = ($exe + " " + $prog).ToLower()
     if     ($hint -match 'chrome')  { $lbl = "Chrome" }
@@ -2387,6 +2448,7 @@ function Show-Launched($before, $proc) {
 }
 
 function Invoke-Launch([string]$id) {
+    if ($id -eq "chrome") { $id = "browser" }
     $a = $Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
     if (-not $a) { return @($false, "Unknown action '$id'") }
     $lbl = [string]$a.label
@@ -2396,6 +2458,10 @@ function Invoke-Launch([string]$id) {
         if ($a.browser) {
             $b = Get-DefaultBrowser
             $lbl = $b.label
+            $procName = if ($b.exe) { [System.IO.Path]::GetFileNameWithoutExtension($b.exe) } else { "" }
+            if ($NativeReady -and $procName -and $script:T_Native::FocusProcessWindow($procName)) {
+                return @($true, "Focused $lbl")
+            }
             if ($b.exe -and (Test-Path $b.exe)) { $proc = Start-Process -FilePath $b.exe -PassThru }
             else { $proc = Start-Process -FilePath "https://" -PassThru }
         }
