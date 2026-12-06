@@ -1,0 +1,179 @@
+/* ---------- themes ----------
+   Dark is the house palette shared with the other bunnxr Workers (near-black, light grey ink, cobalt).
+   OLED is true black with no glow and no tinted panels, so unused pixels stay off.
+   Light inverts the washes. Every colour below comes from these variables. */
+:root,
+[data-theme=dark] {
+  --bg: #050609;
+  --ink: #e8ebf4;
+  --mute: #8b93a7;
+  --dim: #4d5470;
+  --ph: #5a6278;
+  --surface: rgba(255, 255, 255, .04);
+  --surface2: rgba(255, 255, 255, .07);
+  --surface3: rgba(255, 255, 255, .1);
+  --border: rgba(255, 255, 255, .07);
+  --border2: rgba(255, 255, 255, .16);
+  --hair: rgba(255, 255, 255, .045);
+  --acc: #1a37c2;
+  --acc-text: #8191dd;
+  --acc-soft: rgba(129, 145, 221, .14);
+  --cpu: #8191dd;
+  --ram: #6fd6c0;
+  --gpu: #f2b84b;
+  --down: #8191dd;
+  --up: #c49cff;
+  --bad: #ff6b61;
+  --ok: #34d399;
+  --orange: #ff8c3a;
+  --navbg: rgba(14, 16, 24, .72);
+  --solid: #0e1018;
+  --barbg: rgba(10, 12, 18, .86);
+  --toastbg: rgba(16, 18, 26, .92);
+  --optbg: #0b0d14;
+  --track: rgba(255, 255, 255, .1);
+  --thumb: #e8ebf4;
+  --glow1: rgba(26, 55, 194, .20);
+  --glow2: rgba(111, 214, 192, .07);
+  --shadow: 0 12px 40px rgba(0, 0, 0, .45);
+  color-scheme: dark
+}
+
+[data-theme=oled] {
+  --bg: #000;
+  --ink: #e6e8ee;
+  --mute: #8a90a0;
+  --dim: #4a4f5e;
+  --ph: #565b6a;
+  --surface: #0b0b0d;
+  --surface2: #151518;
+  --surface3: #1d1d21;
+  --border: rgba(255, 255, 255, .1);
+  --border2: rgba(255, 255, 255, .2);
+  --hair: rgba(255, 255, 255, .06);
+  --acc-soft: rgba(129, 145, 221, .16);
+  --orange: #ff8c3a;
+  --navbg: #000;
+  --solid: #000;
+  --barbg: #000;
+  --toastbg: #000;
+  --optbg: #000;
+  --track: rgba(255, 255, 255, .12);
+  --glow1: transparent;
+  --glow2: transparent;
+  --shadow: none;
+  color-scheme: dark
+}
+
+[data-theme=light] {
+  --bg: #f4f5f9;
+  --ink: #12141b;
+  --mute: #5b6276;
+  --dim: #8a90a3;
+  --ph: #9aa0b2;
+  --surface: #fff;
+  --surface2: #eef0f5;
+  --surface3: #e4e7ee;
+  --border: rgba(16, 20, 40, .08);
+  --border2: rgba(16, 20, 40, .18);
+  --hair: rgba(16, 20, 40, .06);
+  --acc-text: #2c48d6;
+  --acc-soft: rgba(44, 72, 214, .1);
+  --cpu: #3b55d9;
+  --ram: #0f9f86;
+  --gpu: #c98a12;
+  --down: #3b55d9;
+  --up: #8b5cf6;
+  --bad: #e5483d;
+  --ok: #0f9f6e;
+  --orange: #d95800;
+  --navbg: rgba(255, 255, 255, .78);
+  --solid: #fff;
+  --barbg: rgba(255, 255, 255, .9);
+  --toastbg: rgba(255, 255, 255, .95);
+  --optbg: #fff;
+  --track: rgba(16, 20, 40, .12);
+  --thumb: #12141b;
+  --glow1: rgba(26, 55, 194, .10);
+  --glow2: rgba(15, 159, 134, .07);
+  --shadow: 0 10px 30px rgba(16, 20, 40, .12);
+  color-scheme: light
+}
+
+:root {
+  --sans: "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Roboto Mono", ui-monospace, monospace;
+  --umono: "Ubuntu Mono", ui-monospace, monospace;
+  --r: 18px;
+  --navh: 64px;
+  --side: clamp(270px, 36vw, 420px);
+  --ease: cubic-bezier(.2, .8, .2, 1)
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0
+}
+
+[hidden] {
+  display: none !important
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip
+}
+
+html {
+  background: var(--bg)
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left)
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(900px 520px at 8% -8%, var(--glow1), transparent 62%), radial-gradient(700px 480px at 105% 108%, var(--glow2), transparent 60%)
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit
+}
+
+button {
+  cursor: pointer
+}
+
+:focus-visible {
+  outline: 2px solid var(--acc-text);
+  outline-offset: 3px
+}
+
+.i {
+  flex: none;
+  display: block
+}
+

@@ -1,0 +1,1393 @@
+/* ---------- wide content area: Home in two columns ---------- */
+@container (min-width:720px) {
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 0 26px;
+    align-items: start;
+    margin-top: 20px
+  }
+
+  .home .col2>h2:first-child,
+  .home .col2>div:first-child>h2 {
+    margin-top: 0
+  }
+
+  .home .col1>h2:first-child {
+    margin-top: 0
+  }
+}
+
+/* ---------- landscape: sidebar ---------- */
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px) {
+  .shell {
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr);
+    gap: 0 30px;
+    max-width: 1500px;
+    padding: 0 max(22px, env(safe-area-inset-right)) 0 0
+  }
+
+  .side {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    gap: 14px;
+    padding: max(16px, env(safe-area-inset-top)) 22px max(16px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+    border-right: 1px solid var(--border)
+  }
+
+  .clockbox {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 0 4vh;
+    margin: 0
+  }
+
+  .clock {
+    font-size: clamp(60px, min(10.5vw, 27vh), 160px)
+  }
+
+  main {
+    margin: 0;
+    padding: max(20px, env(safe-area-inset-top)) 0 max(26px, env(safe-area-inset-bottom))
+  }
+
+  main .page>h2:first-child,
+  main .page>.head:first-child {
+    margin-top: 0
+  }
+
+  .home {
+    margin-top: 0
+  }
+
+  nav {
+    position: static;
+    transform: none;
+    width: auto;
+    box-shadow: none;
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none
+  }
+
+  #rmPc:not(.armed) span {
+    display: none
+  }
+
+  #rmPc:not(.armed) {
+    padding: 0 14px
+  }
+}
+
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px) and (min-height:640px) {
+  nav {
+    grid-template-columns: 1fr;
+    gap: 2px
+  }
+
+  nav button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    height: 46px;
+    padding: 0 14px;
+    font-size: 14px;
+    border-radius: 14px
+  }
+
+  .badge {
+    position: static;
+    margin-left: auto;
+    box-shadow: none
+  }
+}
+
+@media (orientation:portrait) and (min-width:700px) {
+  .shell {
+    padding-left: 32px;
+    padding-right: 32px
+  }
+
+  .side {
+    gap: 22px
+  }
+
+  .clockbox {
+    padding-top: 6px
+  }
+
+  .clock {
+    font-size: clamp(140px, 26vw, 240px)
+  }
+}
+
+@media (orientation:portrait) and (max-width:699px) {
+  .prow {
+    grid-template-columns: minmax(0, 1fr) 54px 62px 62px;
+    gap: 8px;
+    padding-left: 12px;
+    padding-right: 12px
+  }
+}
+
+@media (max-width:380px) {
+  .sr {
+    grid-template-columns: 36px 84px minmax(0, 1fr) 92px;
+    gap: 8px
+  }
+
+  .sv {
+    font-size: 15px
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important
+  }
+}
+
+/* ---------- no outlines ----------
+   Panels, tiles and controls are told apart by their fill, not by a border line. Buttons sit one
+   step lighter than the card under them; hover and press go one step further. */
+.card,
+.act,
+.pcsel,
+.search,
+.seg,
+.vb,
+.btn,
+nav,
+.cliptext,
+.acts .empty {
+  border-color: transparent
+}
+
+.side {
+  border-right-color: transparent
+}
+
+.btn,
+.vb {
+  background: var(--surface2)
+}
+
+.btn:hover,
+.vb:hover,
+.act:hover {
+  background: var(--surface3);
+  border-color: transparent
+}
+
+.card .seg,
+.card .search {
+  background: var(--surface2)
+}
+
+.btn.pri {
+  background: var(--acc);
+  border-color: transparent
+}
+
+.btn.armed,
+.btn.armed:hover {
+  background: var(--bad)
+}
+
+.btn.danger:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bad) 14%, var(--surface2))
+}
+
+.vb[aria-pressed=true] {
+  border-color: transparent
+}
+
+.acts .empty {
+  background: var(--surface)
+}
+
+.pcsel:focus-within,
+.search:focus-within {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--acc-text)
+}
+
+[data-theme=light] .card,
+[data-theme=light] .act,
+[data-theme=light] .pcsel {
+  box-shadow: 0 1px 2px rgba(16, 20, 40, .05), 0 4px 16px rgba(16, 20, 40, .04)
+}
+
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px) {
+  nav {
+    background: var(--surface)
+  }
+}
+
+/* ---------- swipeable pages ----------
+   Home, Alerts, Processes, Settings sit side by side in #pager and snap one screen at a time; each
+   page scrolls up and down on its own. The tab bar follows the swipe (app.js). */
+html,
+body {
+  height: 100%
+}
+
+body {
+  overflow: hidden
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  padding: 0
+}
+
+.side {
+  flex: none;
+  gap: 0;
+  padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 6px max(18px, env(safe-area-inset-left))
+}
+
+.sideclock {
+  display: contents
+}
+
+#pager {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch
+}
+
+#pager::-webkit-scrollbar {
+  display: none
+}
+
+.page {
+  position: relative;
+  flex: 0 0 100%;
+  min-width: 0;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overscroll-behavior-y: contain;
+  container-type: inline-size;
+  padding: 4px max(18px, calc((100% - 920px) / 2)) calc(var(--navh) + 44px + env(safe-area-inset-bottom))
+}
+
+.page>h2:first-child,
+.page>.head:first-child {
+  margin-top: 14px
+}
+
+.clockslot .clockbox {
+  padding-top: 8px
+}
+
+.pagehelp {
+  margin: 10px 4px 0;
+  font: 400 12.5px/1.5 var(--sans);
+  color: var(--dim)
+}
+
+/* top bar: brand, current PC, connection */
+.topline {
+  gap: 10px
+}
+
+.curpc {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 48vw;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--surface);
+  font: 500 12px/1 var(--sans);
+  color: var(--ink)
+}
+
+.curpc .dot {
+  animation: none
+}
+
+.curpc span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+/* PC list (last page) */
+.pclist {
+  overflow: hidden
+}
+
+.pcrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 70px;
+  padding: 12px 16px;
+  cursor: pointer;
+  transition: background .2s
+}
+
+.pcrow+.pcrow {
+  border-top: 1px solid var(--hair)
+}
+
+.pcrow:hover {
+  background: var(--surface2)
+}
+
+.pcrow.cur {
+  background: var(--acc-soft)
+}
+
+.pcrow .dot {
+  animation: none
+}
+
+.pcrow .tx {
+  flex: 1
+}
+
+.pctag {
+  font: 600 10.5px var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--acc-text)
+}
+
+/* landscape: sidebar (top bar, clock, stats, menu) + swipeable content */
+@media (orientation:landscape) and (min-width:600px) and (min-height:501px) {
+  .shell {
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr);
+    gap: 0;
+    height: 100vh;
+    height: 100dvh
+  }
+
+  .side {
+    position: static;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    gap: 14px;
+    padding: max(16px, env(safe-area-inset-top)) 22px max(16px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left))
+  }
+
+  .curpc {
+    max-width: none
+  }
+
+  #pager {
+    height: 100vh;
+    height: 100dvh
+  }
+
+  .page {
+    padding: max(20px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(26px, env(safe-area-inset-bottom)) 30px
+  }
+
+  .page>h2:first-child,
+  .page>.head:first-child {
+    margin-top: 0
+  }
+}
+
+/* phones held upright: everything a size up */
+@media (orientation:portrait) and (max-width:699px) {
+  body {
+    font-size: 16px
+  }
+
+  .brand {
+    font-size: 12px
+  }
+
+  .brand svg {
+    width: 13px;
+    height: 13px
+  }
+
+  .conn {
+    font-size: 11.5px
+  }
+
+  .curpc {
+    font-size: 13px
+  }
+
+  .date {
+    font-size: 16.5px
+  }
+
+  .sr {
+    grid-template-columns: 48px 108px minmax(0, 1fr) 116px;
+    gap: 12px;
+    height: 44px
+  }
+
+  .sk {
+    font-size: 12px
+  }
+
+  .sk::before {
+    width: 6px;
+    height: 6px
+  }
+
+  .sv {
+    font-size: 20px
+  }
+
+  .sv small {
+    font-size: 12.5px
+  }
+
+  .arr {
+    font-size: 13px
+  }
+
+  .sx {
+    font-size: 12.5px
+  }
+
+  .ss {
+    height: 28px
+  }
+
+  .ipv {
+    font-size: 15px
+  }
+
+  .ipr {
+    grid-template-columns: 48px minmax(0, 1fr)
+  }
+
+  h2 {
+    font-size: 14px;
+    margin-top: 34px
+  }
+
+  .act {
+    height: 96px;
+    padding: 16px 18px
+  }
+
+  .act .l {
+    font-size: 18px
+  }
+
+  .act .st {
+    font-size: 11px
+  }
+
+  .acts {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+
+  .npt {
+    font-size: 21px
+  }
+
+  .npa {
+    font-size: 15px
+  }
+
+  .art {
+    width: 72px;
+    height: 72px
+  }
+
+  .mb {
+    width: 54px;
+    height: 54px
+  }
+
+  .mb.play {
+    width: 70px;
+    height: 70px
+  }
+
+  .vb {
+    width: 46px;
+    height: 46px
+  }
+
+  .vv {
+    font-size: 15px;
+    width: 38px
+  }
+
+  .btn {
+    font-size: 15px;
+    min-height: 50px
+  }
+
+  .btn.sm {
+    font-size: 14px;
+    min-height: 40px
+  }
+
+  .seg button {
+    font-size: 14px;
+    padding: 9px 13px
+  }
+
+  .tx b {
+    font-size: 16.5px
+  }
+
+  .tx small {
+    font-size: 13px
+  }
+
+  .notif .t {
+    font-size: 16.5px
+  }
+
+  .notif .b {
+    font-size: 15px
+  }
+
+  .nm {
+    font-size: 12px
+  }
+
+  .av {
+    width: 38px;
+    height: 38px
+  }
+
+  .notif {
+    grid-template-columns: 38px minmax(0, 1fr)
+  }
+
+  .cliptext {
+    font-size: 14px
+  }
+
+  .prow {
+    font-size: 14.5px;
+    padding-top: 11px;
+    padding-bottom: 11px
+  }
+
+  .prow.th {
+    font-size: 12px
+  }
+
+  .search input {
+    font-size: 16px
+  }
+
+  nav {
+    width: min(480px, calc(100vw - 20px))
+  }
+
+  nav button {
+    height: 58px;
+    font-size: 12px
+  }
+
+  nav button .i {
+    width: 22px;
+    height: 22px
+  }
+}
+
+@media (orientation:portrait) and (max-width:380px) {
+  .sr {
+    grid-template-columns: 44px 96px minmax(0, 1fr) 100px;
+    gap: 9px
+  }
+
+  .sv {
+    font-size: 18px
+  }
+}
+
+/* ---------- phones: no tab bar, swipe between pages ---------- */
+@media (orientation:portrait) and (max-width:699px),
+(orientation:landscape) and (max-height:500px) {
+  :root {
+    --navh: 0px
+  }
+
+  nav {
+    display: none
+  }
+
+  .page {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom))
+  }
+}
+
+/* ---------- phones held sideways: every Home section is a full screen ----------
+   No sidebar. The top bar stays; Home scrolls vertically and snaps one section per screen:
+   clock + stats, Launch, Power, Now playing, Latest alerts, Clipboard. Side padding is only the
+   safe area iOS reports (the Dynamic Island side) plus a small gap. */
+@media (orientation:landscape) and (max-height:500px) {
+  .side {
+    padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left))
+  }
+
+  .topline {
+    min-height: 30px
+  }
+
+  .curpc {
+    max-width: 40vw
+  }
+
+  .page {
+    padding: 0 max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    scroll-snap-type: y mandatory
+  }
+
+  .page>h2:first-child,
+  .page>.head:first-child {
+    margin-top: 10px
+  }
+
+  #p-home .home {
+    display: block;
+    margin: 0
+  }
+
+  /* sections are direct children of the page here, each exactly one page tall (pure CSS, so it
+     follows a rotation immediately) */
+  #p-home .home,
+  #p-home .col1,
+  #p-home .col2 {
+    display: contents
+  }
+
+  #p-home {
+    padding-bottom: 0
+  }
+
+  .clockslot,
+  #p-home .sect {
+    box-sizing: border-box;
+    min-height: 100%;
+    scroll-snap-align: start;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 6px 0 max(10px, env(safe-area-inset-bottom))
+  }
+
+  #p-home .sect>h2 {
+    margin-top: 0
+  }
+
+  /* clock on the left, stats on the right */
+  .clockslot {
+    height: 100%;
+    overflow: hidden
+  }
+
+  .clockslot .clockbox {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: 1fr auto auto auto 1fr;
+    grid-template-areas: ". strips" "clock strips" "minute strips" "date strips" ". strips";
+    column-gap: clamp(18px, 4vw, 40px);
+    align-content: center;
+    padding: 0;
+    margin: 0
+  }
+
+  .clockslot .clock {
+    grid-area: clock;
+    font-size: clamp(72px, min(15vw, 34vh), 170px)
+  }
+
+  .clockslot .minute {
+    grid-area: minute;
+    margin-top: 16px
+  }
+
+  .clockslot .date {
+    grid-area: date
+  }
+
+  .clockslot .strips {
+    grid-area: strips;
+    align-self: center;
+    margin-top: 0
+  }
+
+  .sr {
+    height: 36px
+  }
+
+  .acts {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
+  }
+}
+
+/* ---------- phones held sideways: fill each screen ---------- */
+@media (orientation:landscape) and (max-height:500px) {
+
+  /* app.js sets --padL / --padR: full safe area on the Dynamic Island side, 24px on the other */
+  .side,
+  .page {
+    padding-left: var(--padL, max(12px, env(safe-area-inset-left)));
+    padding-right: var(--padR, max(12px, env(safe-area-inset-right)))
+  }
+
+  /* clock screen: bigger clock, stat rows spread over the full height */
+  .clockslot .clockbox {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr)
+  }
+
+  .clockslot .clock {
+    font-size: clamp(80px, min(15.5vw, 42vh), 210px)
+  }
+
+  .clockslot .strips {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    border-top: 0
+  }
+
+  .clockslot .dlines {
+    display: contents
+  }
+
+  .clockslot .sr {
+    flex: 0 1 50px;
+    height: auto;
+    min-height: 32px
+  }
+
+  .clockslot .sv {
+    font-size: 19px
+  }
+
+  .clockslot .sk {
+    font-size: 11.5px
+  }
+
+  /* the other sections: title on top, content takes the rest of the screen */
+  #p-home .sect {
+    justify-content: flex-start;
+    padding: 8px 0 max(12px, env(safe-area-inset-bottom))
+  }
+
+  #p-home .sect>h2 {
+    flex: none;
+    margin: 0 2px 10px
+  }
+
+  #actions,
+  #mediaWrap>.card,
+  #clipWrap>.card {
+    flex: 1;
+    min-height: 0
+  }
+
+  .acts {
+    grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
+    grid-auto-rows: minmax(64px, 1fr);
+    align-content: stretch
+  }
+
+  .act {
+    height: auto;
+    padding: 16px 18px
+  }
+
+  .act .l {
+    font-size: clamp(17px, 2.5vw, 24px)
+  }
+
+  .media {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 18px 22px
+  }
+
+  .art {
+    width: clamp(64px, 16vh, 96px);
+    height: clamp(64px, 16vh, 96px)
+  }
+
+  .npt {
+    font-size: clamp(19px, 2.8vw, 28px)
+  }
+
+  .npa {
+    font-size: clamp(14px, 1.9vw, 18px)
+  }
+
+  .mctl {
+    gap: clamp(22px, 5vw, 48px)
+  }
+
+  .mb {
+    width: 56px;
+    height: 56px
+  }
+
+  .mb.play {
+    width: 74px;
+    height: 74px
+  }
+
+  .clip {
+    display: flex;
+    flex-direction: column
+  }
+
+  .cliptext {
+    flex: 1;
+    max-height: none
+  }
+}
+
+/* sideways phones: Now playing + Latest alerts share the screen above the clock (swipe down from the clock), the rest below */
+@media (orientation:landscape) and (max-height:500px) {
+  #p-home {
+    display: flex;
+    flex-direction: column
+  }
+
+  #p-home .clockslot,
+  #p-home .sect {
+    flex: none
+  }
+
+  #duo {
+    order: 0
+  }
+
+  #p-home .clockslot {
+    order: 1
+  }
+
+  #launchWrap {
+    order: 2
+  }
+
+  #clipWrap {
+    order: 3
+  }
+}
+
+/* ---------- phones held sideways: scale with the screen ----------
+   Sizes follow the viewport (vw = width, vh = height) instead of fixed pixels, so every iPhone
+   (SE to Pro Max) fills its own screen. The clamp() limits keep it sane at the extremes. */
+@media (orientation:landscape) and (max-height:500px) {
+  .topline {
+    min-height: clamp(26px, 7vh, 34px)
+  }
+
+  .brand {
+    font-size: clamp(10px, 1.3vw, 12px)
+  }
+
+  .curpc {
+    font-size: clamp(11px, 1.5vw, 14px);
+    padding: clamp(4px, 1.2vh, 7px) clamp(10px, 1.6vw, 14px)
+  }
+
+  .conn {
+    font-size: clamp(10px, 1.3vw, 12px)
+  }
+
+  #p-home .sect>h2 {
+    font-size: clamp(11px, 1.6vw, 15px);
+    margin-bottom: clamp(6px, 2.2vh, 12px)
+  }
+
+  /* clock screen: the clock takes the larger share of the width (width is what limits it) */
+  .clockslot .clockbox {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    column-gap: clamp(16px, 3.5vw, 40px)
+  }
+
+  .clockslot .clock {
+    font-size: clamp(84px, min(17.5vw, 60vh), 240px)
+  }
+
+  .clockslot .minute {
+    margin-top: clamp(10px, 3.5vh, 22px)
+  }
+
+  .clockslot .date {
+    margin-top: clamp(8px, 2.5vh, 16px);
+    font-size: clamp(14px, 2.3vw, 22px)
+  }
+
+  .clockslot .sr {
+    flex: 1 1 0;
+    max-height: 64px;
+    grid-template-columns: clamp(40px, 5.6vw, 56px) clamp(72px, 10vw, 110px) minmax(0, 1fr) clamp(80px, 11vw, 120px);
+    gap: clamp(8px, 1.2vw, 14px)
+  }
+
+  .clockslot .sk {
+    font-size: clamp(10.5px, 1.45vw, 14px)
+  }
+
+  .clockslot .sv {
+    font-size: clamp(16px, 2.6vw, 26px)
+  }
+
+  .clockslot .sv small,
+  .clockslot .arr {
+    font-size: clamp(11px, 1.5vw, 14px)
+  }
+
+  .clockslot .sx {
+    font-size: clamp(10.5px, 1.4vw, 13.5px)
+  }
+
+  .clockslot .ss {
+    height: clamp(20px, 7vh, 34px)
+  }
+
+  .clockslot .ipv {
+    font-size: clamp(13px, 1.9vw, 18px)
+  }
+
+  .clockslot .ipr {
+    grid-template-columns: clamp(40px, 5.6vw, 56px) minmax(0, 1fr)
+  }
+
+  /* Now playing */
+  .media {
+    padding: clamp(14px, 4vh, 26px) clamp(16px, 3vw, 30px)
+  }
+
+  .mhead {
+    gap: clamp(12px, 2.2vw, 22px)
+  }
+
+  .art {
+    width: clamp(60px, 20vh, 112px);
+    height: clamp(60px, 20vh, 112px);
+    border-radius: clamp(12px, 3vh, 18px)
+  }
+
+  .art svg {
+    width: clamp(24px, 7vh, 40px);
+    height: clamp(24px, 7vh, 40px)
+  }
+
+  .mmeta .sub {
+    font-size: clamp(10.5px, 1.4vw, 13px)
+  }
+
+  .npt {
+    font-size: clamp(19px, 3.4vw, 34px)
+  }
+
+  .npa {
+    font-size: clamp(13px, 2vw, 20px)
+  }
+
+  .prog {
+    height: clamp(4px, 1.2vh, 6px);
+    margin-top: clamp(10px, 3.5vh, 22px)
+  }
+
+  .ptimes {
+    font-size: clamp(10.5px, 1.4vw, 13px)
+  }
+
+  .mctl {
+    gap: clamp(24px, 6vw, 64px);
+    margin-top: clamp(6px, 2vh, 14px)
+  }
+
+  .mb {
+    width: clamp(44px, 13vh, 64px);
+    height: clamp(44px, 13vh, 64px)
+  }
+
+  .mb svg {
+    width: clamp(20px, 6vh, 30px);
+    height: clamp(20px, 6vh, 30px)
+  }
+
+  .mb.play {
+    width: clamp(60px, 19vh, 92px);
+    height: clamp(60px, 19vh, 92px)
+  }
+
+  .mb.play svg {
+    width: clamp(24px, 8vh, 38px);
+    height: clamp(24px, 8vh, 38px)
+  }
+
+  .vol {
+    margin-top: clamp(10px, 3vh, 20px);
+    padding-top: clamp(10px, 3vh, 18px)
+  }
+
+  .vb {
+    width: clamp(38px, 11vh, 54px);
+    height: clamp(38px, 11vh, 54px)
+  }
+
+  .vv {
+    font-size: clamp(13px, 1.9vw, 18px);
+    width: clamp(34px, 5vw, 48px)
+  }
+
+  /* Launch / Power */
+  .act {
+    padding: clamp(12px, 3.5vh, 22px) clamp(14px, 2.2vw, 24px);
+    border-radius: clamp(14px, 3.5vh, 22px)
+  }
+
+  .act .l {
+    font-size: clamp(17px, 3vw, 30px)
+  }
+
+  .act .st {
+    font-size: clamp(9.5px, 1.3vw, 12px)
+  }
+
+  /* Alerts / Clipboard */
+  .notif {
+    padding: clamp(10px, 3vh, 18px) clamp(14px, 2.2vw, 22px)
+  }
+
+  .notif .t {
+    font-size: clamp(14px, 2.2vw, 20px)
+  }
+
+  .notif .b {
+    font-size: clamp(13px, 1.9vw, 18px)
+  }
+
+  .nm {
+    font-size: clamp(10.5px, 1.4vw, 13px)
+  }
+
+  .cliptext {
+    font-size: clamp(12.5px, 1.9vw, 17px)
+  }
+
+  .clipbtns .btn {
+    min-height: clamp(42px, 12vh, 58px);
+    font-size: clamp(14px, 2vw, 18px)
+  }
+}
+
+/* sideways clock screen: the clock block fills the whole screen so the stat rows spread top to bottom */
+@media (orientation:landscape) and (max-height:500px) {
+  .clockslot .clockbox {
+    height: 100%
+  }
+
+  .clockslot .sr {
+    max-height: 72px
+  }
+}
+
+/* ---------- phones held upright: scale with the screen width ----------
+   Sizes follow vw, so a Pro Max (430 wide) gets a bigger version than an SE (375); clamp() keeps
+   the extremes sensible. */
+@media (orientation:portrait) and (max-width:699px) {
+  .page {
+    padding-left: clamp(14px, 4.2vw, 20px);
+    padding-right: clamp(14px, 4.2vw, 20px)
+  }
+
+  .side {
+    padding-left: clamp(14px, 4.2vw, 20px);
+    padding-right: clamp(14px, 4.2vw, 20px)
+  }
+
+  .brand {
+    font-size: clamp(11px, 3vw, 13px)
+  }
+
+  .curpc {
+    font-size: clamp(12px, 3.4vw, 15px)
+  }
+
+  .conn {
+    font-size: clamp(10.5px, 2.9vw, 12.5px)
+  }
+
+  .clockslot .clock,
+  .clock {
+    font-size: clamp(96px, 30vw, 200px)
+  }
+
+  .date {
+    font-size: clamp(15px, 4.5vw, 20px)
+  }
+
+  .sr {
+    height: clamp(40px, 11.8vw, 56px);
+    grid-template-columns: clamp(44px, 12.5vw, 58px) clamp(92px, 27vw, 128px) minmax(0, 1fr) clamp(92px, 28vw, 140px);
+    gap: clamp(8px, 2.6vw, 14px)
+  }
+
+  .ipr {
+    grid-template-columns: clamp(44px, 12.5vw, 58px) minmax(0, 1fr)
+  }
+
+  .sk {
+    font-size: clamp(11px, 3.2vw, 14px)
+  }
+
+  .sv {
+    font-size: clamp(18px, 5.6vw, 26px)
+  }
+
+  .sv small,
+  .arr {
+    font-size: clamp(11.5px, 3.3vw, 15px)
+  }
+
+  .sx {
+    font-size: clamp(11px, 3.3vw, 15px)
+  }
+
+  .ss {
+    height: clamp(24px, 7.5vw, 36px)
+  }
+
+  .ipv {
+    font-size: clamp(14px, 4.2vw, 19px)
+  }
+
+  h2 {
+    font-size: clamp(13px, 3.8vw, 16px)
+  }
+
+  .act {
+    height: clamp(88px, 26vw, 124px);
+    padding: clamp(14px, 4.2vw, 20px)
+  }
+
+  .act .l {
+    font-size: clamp(17px, 5.2vw, 25px)
+  }
+
+  .act .st {
+    font-size: clamp(10px, 2.9vw, 12.5px)
+  }
+
+  .art {
+    width: clamp(64px, 19vw, 96px);
+    height: clamp(64px, 19vw, 96px)
+  }
+
+  .npt {
+    font-size: clamp(20px, 6vw, 29px)
+  }
+
+  .npa {
+    font-size: clamp(14px, 4.2vw, 18px)
+  }
+
+  .mmeta .sub {
+    font-size: clamp(11px, 3.1vw, 13px)
+  }
+
+  .mb {
+    width: clamp(50px, 14.5vw, 66px);
+    height: clamp(50px, 14.5vw, 66px)
+  }
+
+  .mb.play {
+    width: clamp(66px, 19.5vw, 90px);
+    height: clamp(66px, 19.5vw, 90px)
+  }
+
+  .vb {
+    width: clamp(44px, 12.5vw, 56px);
+    height: clamp(44px, 12.5vw, 56px)
+  }
+
+  .tx b {
+    font-size: clamp(16px, 4.6vw, 20px)
+  }
+
+  .tx small {
+    font-size: clamp(12.5px, 3.5vw, 15px)
+  }
+
+  .notif .t {
+    font-size: clamp(16px, 4.6vw, 20px)
+  }
+
+  .notif .b {
+    font-size: clamp(14.5px, 4.1vw, 18px)
+  }
+
+  .nm {
+    font-size: clamp(11.5px, 3.2vw, 13.5px)
+  }
+
+  .btn {
+    font-size: clamp(15px, 4.2vw, 18px)
+  }
+
+  .seg button {
+    font-size: clamp(13.5px, 3.8vw, 16px)
+  }
+
+  .prow {
+    font-size: clamp(14px, 4vw, 17px)
+  }
+
+  .cliptext {
+    font-size: clamp(13.5px, 3.9vw, 16px)
+  }
+}
+
+/* ---------- Now playing | Latest alerts, side by side with a draggable divider ----------
+   Only on sideways phones; elsewhere the wrapper is invisible and the two sections stack as before.
+   --split (set by app.js, 30-70 %, saved per device) is the width given to the player. */
+.duo {
+  display: contents
+}
+
+.splitter {
+  display: none
+}
+
+@media (orientation:landscape) and (max-height:500px) {
+  #p-home #duo {
+    display: grid;
+    grid-template-columns: minmax(0, var(--split, 50%)) clamp(16px, 2.4vw, 22px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    align-items: stretch
+  }
+
+  #p-home #duo.solo {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  #p-home #duo>.sect {
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    container-type: inline-size
+  }
+
+  #duo .splitter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none
+  }
+
+  #duo.solo .splitter {
+    display: none
+  }
+
+  .splitter i {
+    width: 4px;
+    height: clamp(40px, 16vh, 72px);
+    border-radius: 2px;
+    background: var(--border2);
+    transition: background .2s, height .25s var(--ease), width .2s
+  }
+
+  .splitter.drag i,
+  .splitter:focus-visible i {
+    width: 5px;
+    height: clamp(60px, 26vh, 120px);
+    background: var(--acc-text)
+  }
+
+  #alertsWrap .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain
+  }
+
+  #mediaWrap>.card {
+    flex: 1;
+    min-height: 0
+  }
+}
+
+/* a squeezed player drops the icon tile and the volume number */
+@container (max-width:330px) {
+  #mediaWrap .art {
+    display: none
+  }
+
+  #mediaWrap .vv {
+    display: none
+  }
+
+  #mediaWrap .mctl {
+    gap: clamp(12px, 4vw, 22px)
+  }
+
+  #mediaWrap .media {
+    padding-left: 14px;
+    padding-right: 14px
+  }
+}
+
+/* wavy progress line (canvas, drawn by app.js) */
+.wave {
+  display: block;
+  width: 100%;
+  height: clamp(28px, 5.5vh, 34px);
+  margin-top: 8px;
+  cursor: pointer;
+  touch-action: none
+}
+
+/* touch-action: dragging seeks instead of swiping pages */
+@media (orientation:portrait) and (max-width:699px) {
+  .wave {
+    height: clamp(28px, 7.2vw, 34px)
+  }
+}
