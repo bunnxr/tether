@@ -21,8 +21,12 @@
   const media = new Map();   // pc -> { np, vol, mute, mic, at }
   const clips = new Map();   // pc -> { text, at }
   const power = new Map();   // pc -> pending { kind, at } | null
+  const lastTrack = new Map(); // pc -> last seen track key for detecting song changes
   let notifs = [];
   let unread = 0;
+  let freshNotifId = null;
+  let peekTimer = 0, peekTarget = null, peekUntil = 0, returnTo = null;
+  let npNewTimer = 0, alertsFreshTimer = 0;
   let current = cfg.pc;
   let page = "home";
   let sortBy = "cpu";
@@ -107,7 +111,7 @@
   function alertUser() {
     if (cfg.vib && navigator.vibrate) navigator.vibrate([220, 120, 220]);
     if (cfg.snd) beep();
-    if (cfg.flash) { $("flash").classList.add("on"); setTimeout(() => $("flash").classList.remove("on"), 900); }
+    peekView("notif");
   }
 
   // ---------- toasts ----------
@@ -185,11 +189,23 @@
         if (m.pc === current) { renderStats(); if (page === "procs") renderProcs(); }
         break;
       }
-      case "media":
+      case "media": {
         if (blocked.has(m.pc)) break;
+        const np = m.np;
+        const trackKey = np && np.title ? `${np.title}\0${np.artist || ""}\0${np.app || ""}` : "";
+        const hadPrev = lastTrack.has(m.pc);
+        const prevKey = lastTrack.get(m.pc);
+        lastTrack.set(m.pc, trackKey);
         media.set(m.pc, { ...m, at: performance.now() });
-        if (m.pc === current) renderMedia();
+        if (m.pc === current) {
+          renderMedia();
+          if (hadPrev && trackKey && prevKey !== trackKey) {
+            highlightNewTrack();
+            peekView("media");
+          }
+        }
         break;
+      }
       case "clip":
         if (blocked.has(m.pc)) break;
         clips.set(m.pc, { text: m.text, at: m.at });
@@ -201,10 +217,11 @@
         break;
       case "notif":
         notifs.push(m.n); if (notifs.length > 50) notifs.shift();
-        if (page !== "notifs") { unread++; updateBadge(); }
+        freshNotifId = m.n.id;
+        if (!isViewingAlerts()) { unread++; updateBadge(); }
         renderNotifs(); alertUser();
         break;
-      case "notifs-cleared": notifs = []; renderNotifs(); break;
+      case "notifs-cleared": notifs = []; unread = 0; freshNotifId = null; updateBadge(); renderNotifs(); break;
       case "result": if (m.msg) toast(m.msg, m.ok ? "ok" : "err"); break;
     }
   }
@@ -233,7 +250,7 @@
       r.append(el("span", "dot" + (q.online ? " on" : "")), tx);
       if (n === current) r.append(el("span", "pctag", "Showing"));
       r.append(rm);
-      r.onclick = () => { if (current === n) return; current = n; cfg.pc = n; save(); renderPcs(); renderAll(); toast("Showing " + n); };
+      r.onclick = () => { if (current === n) return; current = n; cfg.pc = n; save(); clearTrackHighlight(); renderPcs(); renderAll(); toast("Showing " + n); };
       return r;
     }));
   }
@@ -711,9 +728,59 @@
     }
     $("q").oninput = renderProcs;
 
+    function clearTrackHighlight() {
+      clearTimeout(npNewTimer); npNewTimer = 0;
+      $("npTitle").classList.remove("np-new");
+    }
+    function highlightNewTrack() {
+      clearTimeout(npNewTimer);
+      $("npTitle").classList.add("np-new");
+      npNewTimer = setTimeout(() => { $("npTitle").classList.remove("np-new"); npNewTimer = 0; }, 6500);
+    }
+    function clearPeek() {
+      clearTimeout(peekTimer); peekTimer = 0; peekTarget = null; returnTo = null;
+    }
+    function isViewingAlerts() {
+      if (page === "notifs") return true;
+      if (page !== "home" || peekTimer || Date.now() < peekUntil) return false;
+      return homeSec === $("alertsWrap") || (sideways.matches && homeSec === $("duo"));
+    }
+    function peekView(kind) {
+      if (!cfg.flash) return;
+      if (kind === "notif" && page === "notifs") return;
+      const target = sideways.matches ? $("duo") : (kind === "media" ? $("mediaWrap") : $("alertsWrap"));
+      if (!target || target.hidden) return;
+      if (!peekTimer) returnTo = { page, sec: page === "home" ? homeSec : null };
+      peekTarget = target;
+      peekUntil = Date.now() + 1000;
+      trackPause = Math.max(trackPause, peekUntil);
+      if (page !== "home") goTo("home", true);
+      homeSec = target;
+      homePage.scrollTo({ top: sideways.matches ? target.offsetTop : Math.max(0, target.offsetTop - 8), behavior: reduced ? "auto" : "smooth" });
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => {
+        const dest = returnTo;
+        peekTimer = 0; peekTarget = null; returnTo = null;
+        if (!dest) return;
+        peekUntil = Date.now() + 1000;
+        trackPause = Math.max(trackPause, peekUntil);
+        if (dest.page !== "home") {
+          homeSec = dest.sec;
+          restoreHome();
+          goTo(dest.page, true);
+          return;
+        }
+        if (page !== "home") goTo("home", true);
+        const s = dest.sec && !dest.sec.hidden ? dest.sec : $("clockSlot");
+        homeSec = dest.sec && !dest.sec.hidden ? dest.sec : null;
+        const top = s === $("clockSlot") && wide.matches ? 0 : (sideways.matches || s === $("clockSlot") ? s.offsetTop : Math.max(0, s.offsetTop - 8));
+        homePage.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+      }, 6000);
+    }
+
     // ---------- notifications ----------
     function notifEl(n) {
-      const d = el("div", "notif");
+      const d = el("div", "notif" + (n.id && n.id === freshNotifId ? " fresh" : ""));
       const app = n.app || "App";
       const body = el("div");
       const meta = el("div", "nm");
@@ -730,7 +797,32 @@
       $("homeNotifs").replaceChildren(...(rev.length ? rev.slice(0, 4).map(notifEl) : [el("div", "empty", "Nothing yet")]));
       $("allNotifs").replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No alerts")]));
     }
-    function updateBadge() { const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread; }
+    function markAlertsRead() {
+      if (!unread && !freshNotifId) return;
+      unread = 0; freshNotifId = null;
+      updateBadge(); renderNotifs();
+    }
+    function updateBadge() {
+      const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread;
+      const pill = $("notifPill");
+      if (pill) {
+        pill.hidden = !unread;
+        $("notifPillTxt").textContent = unread === 1 ? "1 new" : `${unread} new`;
+      }
+      const cb = document.querySelector(".clockbox");
+      if (cb) cb.classList.toggle("has-notif", unread > 0);
+    }
+    $("notifPill").onclick = () => {
+      clearPeek(); markAlertsRead();
+      if (sideways.matches) {
+        if (page !== "home") goTo("home", true);
+        const d = $("duo");
+        homeSec = d; peekUntil = Date.now() + 750; trackPause = Math.max(trackPause, peekUntil);
+        homePage.scrollTo({ top: d.offsetTop, behavior: reduced ? "auto" : "smooth" });
+      } else {
+        goTo("notifs");
+      }
+    };
     $("clearN").onclick = () => send({ type: "clear-notifs" });
 
     // ---------- once a second ----------
@@ -748,10 +840,11 @@
     let navLock = 0;
     function setPage(p) {
       if (page === p) return;
+      if (Date.now() > peekUntil && p !== "home" && peekTimer) clearPeek();
       page = p;
       document.body.dataset.page = p;
       document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.p === p));
-      if (p === "notifs") { unread = 0; updateBadge(); }
+      if (p === "notifs") markAlertsRead();
       if (p === "procs") renderProcs(); else $("q").blur();
       if (p === "home") requestAnimationFrame(drawCharts);
       requestAnimationFrame(paintAllSegs);
@@ -823,6 +916,10 @@
       let showing = null;
       for (const s of homeSections()) if (s.offsetTop <= top) showing = s;
       homeSec = showing;
+      if (Date.now() > peekUntil) {
+        if (peekTimer && showing !== peekTarget) clearPeek();
+        if (!peekTimer && (showing === $("alertsWrap") || (sideways.matches && showing === $("duo")))) markAlertsRead();
+      }
     }, { passive: true });
 
     // Sideways phones: iOS reports the same safe margin on both sides, but the Dynamic Island / notch
@@ -898,7 +995,15 @@
     });
     addEventListener("resize", paintAllSegs);
     if (document.fonts) document.fonts.ready.then(() => { paintAllSegs(); drawCharts(); });
-    $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
+    $("testA").onclick = () => {
+      unlock();
+      unread++; updateBadge();
+      clearTimeout(alertsFreshTimer);
+      $("alertsWrap").classList.add("fresh");
+      alertsFreshTimer = setTimeout(() => $("alertsWrap").classList.remove("fresh"), 6000);
+      alertUser();
+      toast("Test alert");
+    };
 
     // ---------- start ----------
     applyTheme();

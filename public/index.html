@@ -17,7 +17,6 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body data-page="home">
-<div id="flash"></div>
 
 <div class="shell">
   <aside class="side">
@@ -27,6 +26,7 @@
         tether <span>by bunnxr</span>
       </span>
       <button class="curpc" id="curPc" type="button" title="Switch or manage PCs"><span class="dot" id="pcDot"></span><span id="curPcName">No PC</span></button>
+      <button class="notifpill" id="notifPill" type="button" hidden title="New alerts — tap to view"><span class="ndot"></span><span id="notifPillTxt">1 new</span></button>
       <span class="conn" title="Connection to the server"><span class="dot" id="srvDot"></span><span id="srvTxt">connecting</span></span>
     </div>
 
@@ -193,8 +193,8 @@
           <div class="seg" data-key="vib" role="group" aria-label="Vibrate"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
         <div class="row"><div class="tx"><b>Sound</b><small>Starts after your first tap on the page</small></div>
           <div class="seg" data-key="snd" role="group" aria-label="Sound"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
-        <div class="row"><div class="tx"><b>Flash screen edge</b></div>
-          <div class="seg" data-key="flash" role="group" aria-label="Flash screen edge"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+        <div class="row"><div class="tx"><b>Auto-show alerts &amp; songs</b><small>Switches to alerts or music for 6 s, then returns</small></div>
+          <div class="seg" data-key="flash" role="group" aria-label="Auto-show alerts and songs"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
         <div class="row"><div class="tx"><b>Try it</b></div><button class="btn sm" id="testA" type="button">Test alert</button></div>
       </div>
 

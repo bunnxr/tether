@@ -25,6 +25,7 @@
   --up: #c49cff;
   --bad: #ff6b61;
   --ok: #34d399;
+  --orange: #ff8c3a;
   --navbg: rgba(14, 16, 24, .72);
   --solid: #0e1018;
   --barbg: rgba(10, 12, 18, .86);
@@ -51,6 +52,7 @@
   --border2: rgba(255, 255, 255, .2);
   --hair: rgba(255, 255, 255, .06);
   --acc-soft: rgba(129, 145, 221, .16);
+  --orange: #ff8c3a;
   --navbg: #000;
   --solid: #000;
   --barbg: #000;
@@ -84,6 +86,7 @@
   --up: #8b5cf6;
   --bad: #e5483d;
   --ok: #0f9f6e;
+  --orange: #d95800;
   --navbg: rgba(255, 255, 255, .78);
   --solid: #fff;
   --barbg: rgba(255, 255, 255, .9);
@@ -850,7 +853,12 @@ h2 {
   letter-spacing: -.01em;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap
+  white-space: nowrap;
+  transition: color .35s var(--ease)
+}
+
+.npt.np-new {
+  color: var(--orange)
 }
 
 .npa {
@@ -1243,7 +1251,23 @@ input[type=range]::-moz-range-thumb {
   grid-template-columns: 34px minmax(0, 1fr);
   gap: 12px;
   padding: 14px 16px;
-  animation: pageIn .35s var(--ease)
+  animation: pageIn .35s var(--ease);
+  transition: background .35s var(--ease), box-shadow .35s var(--ease)
+}
+
+.notif.fresh {
+  background: color-mix(in srgb, var(--orange) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--orange)
+}
+
+.notif.fresh .nm .app,
+.notif.fresh .t {
+  color: var(--orange)
+}
+
+#alertsWrap.fresh .card {
+  border-color: color-mix(in srgb, var(--orange) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange) 22%, transparent)
 }
 
 .av {
@@ -1516,17 +1540,51 @@ input::placeholder {
   transform: none
 }
 
-#flash {
-  position: fixed;
-  inset: 0;
-  z-index: 90;
-  pointer-events: none;
-  box-shadow: inset 0 0 0 0 var(--acc-text);
-  transition: box-shadow .35s
+.notifpill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--orange) 45%, transparent);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--orange) 15%, transparent);
+  font: 600 11px/1 var(--sans);
+  color: var(--orange);
+  letter-spacing: .01em;
+  animation: pageIn .28s var(--ease)
 }
 
-#flash.on {
-  box-shadow: inset 0 0 0 6px var(--acc-text), inset 0 0 80px color-mix(in srgb, var(--acc-text) 35%, transparent)
+.notifpill:hover {
+  background: color-mix(in srgb, var(--orange) 22%, transparent)
+}
+
+.notifpill .ndot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--orange);
+  box-shadow: 0 0 8px var(--orange);
+  animation: pulseOrange 2s ease-in-out infinite
+}
+
+@keyframes pulseOrange {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--orange) 18%, transparent)
+  }
+}
+
+.clockbox.has-notif .minute {
+  background: color-mix(in srgb, var(--orange) 26%, transparent)
+}
+
+.clockbox.has-notif .minute i {
+  background: linear-gradient(90deg, transparent, var(--orange));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--orange) 55%, transparent)
+}
+
+.clockbox.has-notif .date b {
+  color: var(--orange)
 }
 
 /* ---------- wide content area: Home in two columns ---------- */
