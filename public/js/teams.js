@@ -124,10 +124,19 @@ export function initTeams() {
   $("tmDecline").onclick = () => cmd("teams", { action: "decline" });
   $("tmDismiss").onclick = () => cmd("teams", { action: "dismiss" });
 
-  $("tmMute").onclick = () => cmd("teams", { action: "mute" });
-  $("tmCam").onclick = () => cmd("teams", { action: "cam" });
+  $("tmMute").onclick = () => {
+    const t = teamsMap.get(state.current) || {};
+    cmd("teams", { action: "mute", on: !t.muted });
+  };
+  $("tmCam").onclick = () => {
+    const t = teamsMap.get(state.current) || {};
+    cmd("teams", { action: "cam", on: !t.cam });
+  };
   $("tmShare").onclick = () => cmd("teams", { action: "share" });
-  $("tmHand").onclick = () => cmd("teams", { action: "hand" });
+  $("tmHand").onclick = () => {
+    const t = teamsMap.get(state.current) || {};
+    cmd("teams", { action: "hand", on: !t.hand });
+  };
   $("tmSysMute").onclick = () => cmd("teams", { action: "sysmute" });
   $("tmFocus").onclick = () => cmd("teams", { action: "focus" });
   armTap($("tmLeave"), () => cmd("teams", { action: "leave" }));

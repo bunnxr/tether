@@ -80,6 +80,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Windows.Automation;
 using Microsoft.Win32;
 
 namespace __NS__ {
@@ -383,6 +384,9 @@ namespace __NS__ {
         public string Title = "";
         public string Caller = "";
         public IntPtr Hwnd = IntPtr.Zero;
+        public int UiMuted = -1;
+        public int UiCam = -1;
+        public int UiHand = -1;
     }
 
     public static class TeamsHelper {
@@ -586,7 +590,158 @@ namespace __NS__ {
             }
             res.Hwnd = callHwnd != IntPtr.Zero ? callHwnd : mainHwnd;
             res.Title = callTitle.Length > 0 ? callTitle : mainTitle;
+            if (res.InCall && res.Hwnd != IntPtr.Zero) {
+                TriggerUiPoll(res.Hwnd);
+                res.UiMuted = _uiMuted;
+                res.UiCam   = _uiCam;
+                res.UiHand  = _uiHand;
+            } else {
+                _uiMuted = -1; _uiCam = -1; _uiHand = -1;
+            }
             return res;
+        }
+
+        static volatile int _uiMuted = -1;
+        static volatile int _uiCam   = -1;
+        static volatile int _uiHand  = -1;
+        static volatile bool _uiBusy = false;
+        static int _uiTick = 0;
+
+        static int ParseMicState(string name) {
+            if (string.IsNullOrEmpty(name)) return -1;
+            string nl = name.ToLowerInvariant();
+            if (nl.Contains("unmute")) return 1;
+            if (nl.Contains("mute")) return 0;
+            return -1;
+        }
+
+        static int ParseCamState(string name) {
+            if (string.IsNullOrEmpty(name)) return -1;
+            string nl = name.ToLowerInvariant();
+            if (nl.Contains("turn camera off") || nl.Contains("stop camera") || nl.Contains("camera off")) return 1;
+            if (nl.Contains("turn camera on") || nl.Contains("start camera") || nl.Contains("camera on")) return 0;
+            return -1;
+        }
+
+        static int ParseHandState(string name) {
+            if (string.IsNullOrEmpty(name)) return -1;
+            string nl = name.ToLowerInvariant();
+            if (nl.Contains("lower")) return 1;
+            if (nl.Contains("raise")) return 0;
+            return -1;
+        }
+
+        static AutomationElement FindControl(IntPtr hwnd, string kind, out int curState) {
+            curState = -1;
+            if (hwnd == IntPtr.Zero) return null;
+            try {
+                var root = AutomationElement.FromHandle(hwnd);
+                if (root == null) return null;
+                var btns = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                foreach (AutomationElement b in btns) {
+                    string aid = "", nm = "";
+                    try { aid = b.Current.AutomationId ?? ""; nm = b.Current.Name ?? ""; } catch { continue; }
+                    string al = aid.ToLowerInvariant(), nl = nm.ToLowerInvariant();
+                    if (kind == "mute" && (al == "microphone-button" || ((nl.Contains("mute mic") || nl.Contains("unmute mic") || nl.Contains("mute microphone") || nl.Contains("unmute microphone") || nl.Contains("ctrl+shift+m")) && !nl.Contains("unmute all")))) {
+                        curState = ParseMicState(nm);
+                        return b;
+                    }
+                    if (kind == "cam" && (al == "camera-button" || al == "video-button" || nl.Contains("turn camera") || nl.Contains("ctrl+shift+o"))) {
+                        curState = ParseCamState(nm);
+                        return b;
+                    }
+                    if (kind == "hand" && (al == "raisehands-button" || al == "raise-hand-button" || nl.Contains("raise hand") || nl.Contains("lower hand") || nl.Contains("raise your hand") || nl.Contains("lower your hand") || nl.Contains("ctrl+shift+k"))) {
+                        curState = ParseHandState(nm);
+                        return b;
+                    }
+                    if (kind == "share" && (al == "share-button" || nl.Contains("share content") || nl.Contains("stop sharing") || nl.Contains("ctrl+shift+e"))) {
+                        return b;
+                    }
+                    if (kind == "leave" && (al == "hangup-button" || nl == "leave" || nl.StartsWith("leave ") || nl.Contains("hang up") || nl.Contains("ctrl+shift+h"))) {
+                        return b;
+                    }
+                }
+            } catch {}
+            return null;
+        }
+
+        static void ReadUiStates(IntPtr hwnd) {
+            try {
+                var root = AutomationElement.FromHandle(hwnd);
+                if (root == null) return;
+                var btns = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                int m = -1, c = -1, h = -1;
+                foreach (AutomationElement b in btns) {
+                    string aid = "", nm = "";
+                    try { aid = b.Current.AutomationId ?? ""; nm = b.Current.Name ?? ""; } catch { continue; }
+                    string al = aid.ToLowerInvariant(), nl = nm.ToLowerInvariant();
+                    if (m < 0 && (al == "microphone-button" || nl.Contains("mute mic") || nl.Contains("unmute mic") || nl.Contains("ctrl+shift+m"))) m = ParseMicState(nm);
+                    else if (c < 0 && (al == "camera-button" || al == "video-button" || nl.Contains("turn camera") || nl.Contains("ctrl+shift+o"))) c = ParseCamState(nm);
+                    else if (h < 0 && (al == "raisehands-button" || al == "raise-hand-button" || nl.Contains("raise hand") || nl.Contains("lower hand") || nl.Contains("ctrl+shift+k"))) h = ParseHandState(nm);
+                    if (m >= 0 && c >= 0 && h >= 0) break;
+                }
+                if (m >= 0) _uiMuted = m;
+                if (c >= 0) _uiCam   = c;
+                if (h >= 0) _uiHand  = h;
+            } catch {}
+        }
+
+        static void TriggerUiPoll(IntPtr hwnd) {
+            int now = Environment.TickCount;
+            if (_uiBusy || unchecked(now - _uiTick) < 1100) return;
+            _uiBusy = true;
+            _uiTick = now;
+            ThreadPool.QueueUserWorkItem(_ => {
+                try { ReadUiStates(hwnd); } finally { _uiBusy = false; }
+            });
+        }
+
+        public static bool InvokeControl(string kind, int wantState, byte fallbackVk) {
+            var p = Probe();
+            if (p.Hwnd == IntPtr.Zero) return false;
+            int curState;
+            var el = FindControl(p.Hwnd, kind, out curState);
+            if (el != null && wantState >= 0 && curState == wantState) {
+                if (kind == "mute") _uiMuted = curState;
+                else if (kind == "cam") _uiCam = curState;
+                else if (kind == "hand") _uiHand = curState;
+                return true;
+            }
+            bool clicked = false;
+            if (el != null) {
+                try {
+                    object pat;
+                    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) {
+                        ((InvokePattern)pat).Invoke();
+                        clicked = true;
+                    } else if (el.TryGetCurrentPattern(TogglePattern.Pattern, out pat)) {
+                        ((TogglePattern)pat).Toggle();
+                        clicked = true;
+                    }
+                } catch {}
+            }
+            if (!clicked && fallbackVk != 0) {
+                Native.UnlockForeground();
+                Native.Focus(p.Hwnd);
+                Thread.Sleep(60);
+                Native.SendCtrlShift(fallbackVk);
+                clicked = true;
+            }
+            if (clicked && (kind == "mute" || kind == "cam" || kind == "hand")) {
+                Thread.Sleep(80);
+                int newState;
+                FindControl(p.Hwnd, kind, out newState);
+                if (newState >= 0) {
+                    if (kind == "mute") _uiMuted = newState;
+                    else if (kind == "cam") _uiCam = newState;
+                    else if (kind == "hand") _uiHand = newState;
+                } else if (wantState >= 0) {
+                    if (kind == "mute") _uiMuted = wantState;
+                    else if (kind == "cam") _uiCam = wantState;
+                    else if (kind == "hand") _uiHand = wantState;
+                }
+            }
+            return clicked;
         }
 
         public static bool SendAction(byte vk) {
@@ -594,7 +749,7 @@ namespace __NS__ {
             if (p.Hwnd == IntPtr.Zero) return false;
             Native.UnlockForeground();
             Native.Focus(p.Hwnd);
-            System.Threading.Thread.Sleep(60);
+            Thread.Sleep(60);
             Native.SendCtrlShift(vk);
             return true;
         }
@@ -964,12 +1119,12 @@ try {
                 try { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
             }
             $coreSrc = $CoreCs.Replace("__NS__", $CoreNs)
-            Add-Type -AssemblyName System.Drawing
+            Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
             try {
-                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing -OutputAssembly $CoreDll
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes -OutputAssembly $CoreDll
                 [void][Reflection.Assembly]::LoadFrom($CoreDll)
             } catch {
-                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes
             }
         }
     }
@@ -1934,6 +2089,11 @@ function Step-Teams($ws) {
         }
         $script:TeamsPrevLog = if ($script:TeamsPrevLog) { $script:TeamsPrevLog } else { "idle" }
         $script:TeamsState  = $newState
+        if ($p.InCall) {
+            if ($p.UiMuted -ge 0) { $script:TeamsMuted = ($p.UiMuted -eq 1) }
+            if ($p.UiCam -ge 0)   { $script:TeamsCam   = ($p.UiCam -eq 1) }
+            if ($p.UiHand -ge 0)  { $script:TeamsHand  = ($p.UiHand -eq 1) }
+        }
         if ($newState -cne $script:TeamsPrevLog) {
             $script:TeamsPrevLog = $newState
             Log "Teams: $newState $(if ($p.Title) { '(' + $p.Title + ')' } else { '' })"
@@ -1957,11 +2117,26 @@ function Invoke-Teams($m, $ws) {
     if (-not $script:T_Teams) { return @($false, "Teams helper unavailable on this PC") }
     $act = [string]$m.action
     switch ($act) {
-        "mute"         { if ($script:T_Teams::SendAction(0x4D)) { $script:TeamsMuted = -not $script:TeamsMuted } else { return @($false, "Open Teams call window first") } }
-        "cam"          { if ($script:T_Teams::SendAction(0x4F)) { $script:TeamsCam = -not $script:TeamsCam } else { return @($false, "Open Teams call window first") } }
-        "share"        { if (-not $script:T_Teams::SendAction(0x45)) { return @($false, "Open Teams call window first") } }
-        "hand"         { if ($script:T_Teams::SendAction(0x4B)) { $script:TeamsHand = -not $script:TeamsHand } else { return @($false, "Open Teams call window first") } }
-        "leave"        { [void]$script:T_Teams::SendAction(0x48); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "mute" {
+            $want = if ($null -ne $m.on) { $(if ([bool]$m.on) { 1 } else { 0 }) } else { -1 }
+            if ($script:T_Teams::InvokeControl("mute", $want, 0x4D)) {
+                $script:TeamsMuted = if ($want -ge 0) { $want -eq 1 } else { -not $script:TeamsMuted }
+            } else { return @($false, "Open Teams call window first") }
+        }
+        "cam" {
+            $want = if ($null -ne $m.on) { $(if ([bool]$m.on) { 1 } else { 0 }) } else { -1 }
+            if ($script:T_Teams::InvokeControl("cam", $want, 0x4F)) {
+                $script:TeamsCam = if ($want -ge 0) { $want -eq 1 } else { -not $script:TeamsCam }
+            } else { return @($false, "Open Teams call window first") }
+        }
+        "share"        { if (-not $script:T_Teams::InvokeControl("share", -1, 0x45)) { return @($false, "Open Teams call window first") } }
+        "hand" {
+            $want = if ($null -ne $m.on) { $(if ([bool]$m.on) { 1 } else { 0 }) } else { -1 }
+            if ($script:T_Teams::InvokeControl("hand", $want, 0x4B)) {
+                $script:TeamsHand = if ($want -ge 0) { $want -eq 1 } else { -not $script:TeamsHand }
+            } else { return @($false, "Open Teams call window first") }
+        }
+        "leave"        { [void]$script:T_Teams::InvokeControl("leave", -1, 0x48); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "accept-audio" { [void]$script:T_Teams::SendAction(0x53); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "accept-video" { [void]$script:T_Teams::SendAction(0x41); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "decline"      { [void]$script:T_Teams::SendAction(0x44); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }

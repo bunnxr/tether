@@ -42,9 +42,11 @@ export function goTo(p, smooth = true) {
 
 export function focusClockPage() {
   hooks.clearPeek();
-  state.homeSec = null;
+  const clock = $("clockSlot");
+  state.homeSec = wide.matches ? null : clock;
+  state.trackPause = Math.max(state.trackPause, Date.now() + 500);
   goTo("home", !reduced);
-  $("p-home").scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  $("p-home").scrollTo({ top: wide.matches ? 0 : clock.offsetTop, behavior: reduced ? "auto" : "smooth" });
 }
 
 let navLock = 0;
