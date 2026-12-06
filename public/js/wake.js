@@ -79,7 +79,7 @@ function updateWakeLabel() {
 export function unlock() {
   wakeInteracted = true;
   if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  if (audioCtx && audioCtx.state !== "running") audioCtx.resume().catch(() => {});
   if (cfg.wake) {
     // Trigger video play synchronously inside this gesture before wake() hits await
     const p = startWakeVideoSync();
@@ -121,23 +121,32 @@ export async function wake(on) {
   }
 }
 
-export function beep() {
-  if (!audioCtx) return;
-  const t = audioCtx.currentTime;
-  [0, 0.18].forEach((off, i) => {
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = i ? 1046 : 784; o.type = "sine";
-    g.gain.setValueAtTime(0.0001, t + off);
-    g.gain.exponentialRampToValueAtTime(0.25, t + off + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.16);
-    o.connect(g).connect(audioCtx.destination);
-    o.start(t + off);
-    o.stop(t + off + 0.2);
-  });
+export async function beep() {
+  try {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (!audioCtx) return;
+    if (audioCtx.state !== "running") await audioCtx.resume();
+    if (audioCtx.state !== "running") return;
+    const t = audioCtx.currentTime;
+    [0, 0.18].forEach((off, i) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = i ? 1046 : 784; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, t + off);
+      g.gain.exponentialRampToValueAtTime(0.25, t + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.16);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + off);
+      o.stop(t + off + 0.2);
+    });
+  } catch {}
 }
 
 function onWakeVisible() {
   if (document.visibilityState !== "visible") return;
+  if (audioCtx && audioCtx.state !== "running") audioCtx.resume().catch(() => {});
   state.firstTick = true;
   _onVisible();
   if (cfg.wake) wake(true);

@@ -2,6 +2,28 @@
 import { $, cfg, pcs, state, send, toast } from "./state.js";
 import { beep } from "./wake.js";
 
+let apRingTimer = 0;
+
+function stopApRing() {
+  clearInterval(apRingTimer);
+  apRingTimer = 0;
+}
+
+function ringOnce() {
+  if (cfg.vib && navigator.vibrate) navigator.vibrate([180, 90, 180]);
+  if (cfg.snd) beep();
+}
+
+function startApRing() {
+  ringOnce();
+  if (!apRingTimer) {
+    apRingTimer = setInterval(() => {
+      if ($("apPop").hidden || !state.approvals.length) { stopApRing(); return; }
+      ringOnce();
+    }, 6000);
+  }
+}
+
 function activeQueue() {
   const now = Date.now();
   state.approvals = state.approvals.filter((a) => a && a.expiresAt > now);
@@ -13,6 +35,7 @@ export function renderApprovals() {
   const pop = $("apPop");
   if (!list.length) {
     pop.hidden = true;
+    stopApRing();
     return;
   }
   const curPc = state.current;
@@ -46,10 +69,7 @@ export function pushApproval(a, ring = true) {
   if (idx >= 0) state.approvals[idx] = a;
   else state.approvals.push(a);
   renderApprovals();
-  if (ring) {
-    if (cfg.vib && navigator.vibrate) navigator.vibrate([180, 90, 180]);
-    if (cfg.snd) beep();
-  }
+  if (ring) startApRing();
 }
 
 export function removeApproval(id) {
@@ -67,10 +87,7 @@ export function syncSnapshotApprovals(list) {
   state.approvals = Array.isArray(list) ? list.slice() : [];
   renderApprovals();
   const hasNew = state.approvals.some((x) => !prevIds.has(x.id));
-  if (hasNew) {
-    if (cfg.vib && navigator.vibrate) navigator.vibrate([180, 90, 180]);
-    if (cfg.snd) beep();
-  }
+  if (hasNew) startApRing();
 }
 
 export function tickApprovals() {

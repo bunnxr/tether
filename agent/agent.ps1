@@ -631,13 +631,33 @@ namespace __NS__ {
             return -1;
         }
 
+        static List<IntPtr> CandidateWindows(IntPtr primary) {
+            var wins = new List<IntPtr>();
+            if (primary != IntPtr.Zero) wins.Add(primary);
+            var pids = TeamsPids();
+            if (pids.Count == 0) return wins;
+            EnumWindows((h, l) => {
+                if (h == primary || !IsWindowVisible(h)) return true;
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (!pids.Contains(pid)) return true;
+                var sb = new StringBuilder(64);
+                if (GetWindowText(h, sb, 64) > 0) wins.Add(h);
+                return true;
+            }, IntPtr.Zero);
+            return wins;
+        }
+
         static AutomationElement FindControl(IntPtr hwnd, string kind, out int curState) {
             curState = -1;
             if (hwnd == IntPtr.Zero) return null;
             try {
                 var root = AutomationElement.FromHandle(hwnd);
                 if (root == null) return null;
-                var btns = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                var cond = new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton)
+                );
+                var btns = root.FindAll(TreeScope.Descendants, cond);
                 foreach (AutomationElement b in btns) {
                     string aid = "", nm = "";
                     try { aid = b.Current.AutomationId ?? ""; nm = b.Current.Name ?? ""; } catch { continue; }
@@ -657,11 +677,21 @@ namespace __NS__ {
                     if (kind == "share" && (al == "share-button" || nl.Contains("share content") || nl.Contains("stop sharing") || nl.Contains("ctrl+shift+e"))) {
                         return b;
                     }
-                    if (kind == "leave" && (al == "hangup-button" || nl == "leave" || nl.StartsWith("leave ") || nl.Contains("hang up") || nl.Contains("ctrl+shift+h"))) {
+                    if (kind == "leave" && (al == "hangup-button" || al == "hang-up-button" || al == "leave-button" || al == "end-call-button" || nl == "leave" || nl.StartsWith("leave ") || nl.Contains("hang up") || nl.Contains("end call") || nl.Contains("ctrl+shift+h"))) {
                         return b;
                     }
                 }
             } catch {}
+            return null;
+        }
+
+        static AutomationElement FindControlAny(IntPtr primary, string kind, out int curState, out IntPtr foundHwnd) {
+            curState = -1;
+            foundHwnd = primary;
+            foreach (var w in CandidateWindows(primary)) {
+                var el = FindControl(w, kind, out curState);
+                if (el != null) { foundHwnd = w; return el; }
+            }
             return null;
         }
 
@@ -699,8 +729,8 @@ namespace __NS__ {
         public static bool InvokeControl(string kind, int wantState, byte fallbackVk) {
             var p = Probe();
             if (p.Hwnd == IntPtr.Zero) return false;
-            int curState;
-            var el = FindControl(p.Hwnd, kind, out curState);
+            int curState; IntPtr targetHwnd;
+            var el = FindControlAny(p.Hwnd, kind, out curState, out targetHwnd);
             if (el != null && wantState >= 0 && curState == wantState) {
                 if (kind == "mute") _uiMuted = curState;
                 else if (kind == "cam") _uiCam = curState;
@@ -722,7 +752,7 @@ namespace __NS__ {
             }
             if (!clicked && fallbackVk != 0) {
                 Native.UnlockForeground();
-                Native.Focus(p.Hwnd);
+                Native.Focus(targetHwnd);
                 Thread.Sleep(60);
                 Native.SendCtrlShift(fallbackVk);
                 clicked = true;
@@ -730,7 +760,7 @@ namespace __NS__ {
             if (clicked && (kind == "mute" || kind == "cam" || kind == "hand")) {
                 Thread.Sleep(80);
                 int newState;
-                FindControl(p.Hwnd, kind, out newState);
+                FindControl(targetHwnd, kind, out newState);
                 if (newState >= 0) {
                     if (kind == "mute") _uiMuted = newState;
                     else if (kind == "cam") _uiCam = newState;
@@ -742,6 +772,37 @@ namespace __NS__ {
                 }
             }
             return clicked;
+        }
+
+        public static bool LeaveCall() {
+            var p = Probe();
+            if (p.Hwnd == IntPtr.Zero) return false;
+            int s; IntPtr targetHwnd;
+            var el = FindControlAny(p.Hwnd, "leave", out s, out targetHwnd);
+            if (el == null) {
+                IntPtr mHwnd;
+                if (FindControlAny(p.Hwnd, "mute", out s, out mHwnd) != null) targetHwnd = mHwnd;
+            }
+            bool triedUia = false;
+            if (el != null) {
+                try {
+                    object pat;
+                    if (el.TryGetCurrentPattern(InvokePattern.Pattern, out pat)) {
+                        ((InvokePattern)pat).Invoke();
+                        triedUia = true;
+                    }
+                } catch {}
+            }
+            if (triedUia) {
+                Thread.Sleep(240);
+                int s2;
+                if (FindControl(targetHwnd, "leave", out s2) == null && !Probe().InCall) return true;
+            }
+            Native.UnlockForeground();
+            Native.Focus(targetHwnd);
+            Thread.Sleep(80);
+            Native.SendCtrlShift(0x48);
+            return true;
         }
 
         public static bool SendAction(byte vk) {
@@ -2252,7 +2313,7 @@ function Invoke-Teams($m, $ws) {
                 $script:TeamsHand = if ($want -ge 0) { $want -eq 1 } else { -not $script:TeamsHand }
             } else { return @($false, "Open Teams call window first") }
         }
-        "leave"        { [void]$script:T_Teams::InvokeControl("leave", -1, 0x48); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "leave"        { if (-not $script:T_Teams::LeaveCall()) { return @($false, "Teams call window not found") }; $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "accept-audio" { [void]$script:T_Teams::SendAction(0x53); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "accept-video" { [void]$script:T_Teams::SendAction(0x41); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
         "decline"      { [void]$script:T_Teams::SendAction(0x44); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
