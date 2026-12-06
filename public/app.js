@@ -406,11 +406,22 @@
     startWave();
   }
 
-  // ---------- One UI-style wavy progress bar ----------
-  // Sleek low-amplitude sine wave with smoothstep ends, symmetric gaps around a rounded vertical pill
-  // thumb, and a flat unplayed track. Scrolls gently while playing and eases flat when paused or scrubbing.
-  const WAVE_PAD = 6;
+  // ---------- One UI-style filled wave progress bar ----------
+  // Flat-bottomed pill bar with a circular thumb and a translucent unplayed track. While playing,
+  // smooth organic wave swells rise along the top edge of the played bar and melt flat when paused.
+  const WAVE_PAD = 10;
   const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  function pillRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
   let waveRaf = 0, waveAmp = 0, wavePhase = 0, waveLast = 0, scrubEase = 0;
   function startWave() { if (!waveRaf) { waveLast = performance.now(); waveRaf = requestAnimationFrame(drawWave); } }
   function drawWave(now) {
@@ -427,70 +438,86 @@
     const dt = Math.min(64, Math.max(0, now - waveLast)) / 1000; waveLast = now;
     const targetAmp = np.playing && scrub == null && !reduced ? 1 : 0;
     const targetScrub = scrub != null ? 1 : 0;
-    waveAmp += (targetAmp - waveAmp) * (1 - Math.exp(-dt * 9));
+    waveAmp += (targetAmp - waveAmp) * (1 - Math.exp(-dt * 7));
     scrubEase += (targetScrub - scrubEase) * (1 - Math.exp(-dt * 14));
-    if (np.playing && scrub == null && !reduced) wavePhase += dt * 3.2;
+    if (np.playing && scrub == null && !reduced) wavePhase += dt * 2.1;
 
-    const mid = h / 2;
-    const line = Math.max(2.6, Math.min(3.4, h * 0.115));
-    const trackLine = Math.max(2.2, line * 0.84);
-    const maxAmp = Math.min(3.1, Math.max(2.2, h * 0.105));
-    const wl = Math.max(38, Math.min(48, h * 1.5));
+    const barH = Math.max(5.5, Math.min(7, h * 0.21));
+    const barR = barH / 2;
+    const thumbR = barH * (1.08 + 0.28 * scrubEase);
+    const barY = h - Math.max(thumbR + 2.5, h * 0.34);
+    const barTop = barY - barR;
+    const maxRise = Math.max(5, Math.min(10, barTop - 2));
 
     const ratio = Math.min(1, Math.max(0, (scrub != null ? scrub : npPos(st, np)) / np.dur));
     const x = WAVE_PAD + (w - WAVE_PAD * 2) * ratio;
 
-    const pillW = line * (1.15 + 0.35 * scrubEase);
-    const pillH = Math.min(h - 4, 13 + 5 * scrubEase);
-    const gap = pillW / 2 + 4.5;
-
     const acc = varOf(document.body, "--acc-text"), track = varOf(document.body, "--track");
-      ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const border = varOf(document.body, "--border2");
 
-      // unplayed track
-      const trackStart = x + gap;
-      if (trackStart < w - WAVE_PAD) {
-        ctx.strokeStyle = track; ctx.lineWidth = trackLine;
-        ctx.beginPath(); ctx.moveTo(trackStart, mid); ctx.lineTo(w - WAVE_PAD, mid); ctx.stroke();
-      }
+    // unplayed track capsule (from thumb to right edge)
+    const trackEnd = w - WAVE_PAD + barR;
+    const trackStart = Math.max(WAVE_PAD - barR, x);
+    if (trackEnd > trackStart + 1) {
+      ctx.fillStyle = track;
+      pillRect(ctx, trackStart, barTop, trackEnd - trackStart, barH, barR);
+      ctx.fill();
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
 
-      // played wave
-      const playEnd = x - gap;
-      if (playEnd > WAVE_PAD) {
-        const span = playEnd - WAVE_PAD;
-        const amp = maxAmp * waveAmp * Math.min(1, span / 24);
-        ctx.strokeStyle = acc; ctx.lineWidth = line;
-        ctx.beginPath();
-        if (amp < 0.08) {
-          ctx.moveTo(WAVE_PAD, mid); ctx.lineTo(playEnd, mid);
-        } else {
-          const fadeIn = Math.min(16, span * 0.35), fadeOut = Math.min(20, span * 0.45);
-          for (let px = WAVE_PAD; px <= playEnd; px += 0.75) {
-            const env = smoothstep((px - WAVE_PAD) / fadeIn) * smoothstep((playEnd - px) / fadeOut);
-            const y = mid + Math.sin((px / wl) * Math.PI * 2 - wavePhase) * amp * env;
-            px === WAVE_PAD ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
-          }
-          ctx.lineTo(playEnd, mid);
-        }
-        ctx.stroke();
-      }
-
-      // soft drag halo + vertical capsule thumb
-      if (scrubEase > 0.01) {
+    // played bar (flat-bottomed rounded capsule + organic wave swells along the top)
+    const playLeft = WAVE_PAD - barR;
+    const playSpan = Math.max(0, x - playLeft);
+    if (playSpan > 0.5) {
+      const waveLeft = WAVE_PAD + barR * 0.5;
+      const waveRight = x - thumbR * 0.75;
+      const waveSpan = waveRight - waveLeft;
+      const riseAmp = maxRise * waveAmp * Math.min(1, Math.max(0, waveSpan) / 28);
+      if (riseAmp > 0.15 && waveSpan > 6) {
+        const fadeIn = Math.min(26, waveSpan * 0.35);
+        const fadeOut = Math.min(28, waveSpan * 0.4);
         ctx.save();
-        ctx.globalAlpha = 0.16 * scrubEase;
+        ctx.globalAlpha = 0.82;
         ctx.fillStyle = acc;
-        ctx.beginPath(); ctx.arc(x, mid, pillH * 0.72, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(waveLeft, barTop + 0.5);
+        for (let px = waveLeft; px <= waveRight; px += 0.75) {
+          const u = px - WAVE_PAD;
+          const s1 = 0.5 + 0.5 * Math.sin(u * 0.045 - wavePhase);
+          const s2 = 0.5 + 0.5 * Math.sin(u * 0.088 - wavePhase * 1.6 + 1.2);
+          const mod = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(u * 0.023 + wavePhase * 0.55 + 2.1));
+          const env = smoothstep((px - waveLeft) / fadeIn) * smoothstep((waveRight - px) / fadeOut);
+          const rise = Math.pow(0.58 * s1 + 0.42 * s2, 1.35) * mod * riseAmp * env;
+          ctx.lineTo(px, barTop - rise);
+        }
+        ctx.lineTo(waveRight, barTop + 0.5);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
-      const half = Math.max(0, (pillH - pillW) / 2);
-      ctx.strokeStyle = acc; ctx.lineWidth = pillW;
-      ctx.beginPath(); ctx.moveTo(x, mid - half); ctx.lineTo(x, mid + half); ctx.stroke();
 
-      if (np.playing || Math.abs(waveAmp - targetAmp) > 0.005 || Math.abs(scrubEase - targetScrub) > 0.005 || scrub != null) {
-        waveRaf = requestAnimationFrame(drawWave);
-      }
+      ctx.fillStyle = acc;
+      pillRect(ctx, playLeft, barTop, playSpan + barR, barH, barR);
+      ctx.fill();
     }
+
+    // soft drag halo + circular thumb
+    if (scrubEase > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = 0.2 * scrubEase;
+      ctx.fillStyle = acc;
+      ctx.beginPath(); ctx.arc(x, barY, thumbR * 1.75, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = acc;
+    ctx.beginPath(); ctx.arc(x, barY, thumbR, 0, Math.PI * 2); ctx.fill();
+
+    if (np.playing || Math.abs(waveAmp - targetAmp) > 0.005 || Math.abs(scrubEase - targetScrub) > 0.005 || scrub != null) {
+      waveRaf = requestAnimationFrame(drawWave);
+    }
+  }
 
     // Seeking: drag along the wave (or tap a spot). The pill and the time follow the finger; the jump is
     // sent when you let go. Needs the media session on the PC (Windows PowerShell 5.1).
