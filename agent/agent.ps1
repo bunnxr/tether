@@ -34,7 +34,8 @@ param([switch]$Reset, [string]$Power)
 $Server        = "wss://tether.bunnxr.com/ws/agent"
 $PcName        = $env:COMPUTERNAME
 $StatsInterval = 3      # seconds, only while a panel is open
-$MediaInterval = 2      # seconds, only while a panel is open
+$MediaInterval = 0.3    # seconds, only while a panel is open (fast song-change detection)
+$NotifInterval = 0.8    # fallback poll in seconds; file-time change triggers immediately
 $Notifications = $true
 $ShutdownDelay = 30     # seconds before a restart / shut down, so it can still be cancelled
 
@@ -775,6 +776,12 @@ function Handle-Message($ws, [string]$text) {
     }
 }
 
+function Get-WpnStamp {
+    try {
+        return ([IO.File]::GetLastWriteTimeUtc($WpnPath).Ticks.ToString() + ":" + [IO.File]::GetLastWriteTimeUtc("$WpnPath-wal").Ticks.ToString())
+    } catch { return "" }
+}
+
 function Start-Session($ws) {
     Send-Json $ws (Get-Hello)
     $buf = New-Object byte[] 65536
@@ -783,6 +790,7 @@ function Start-Session($ws) {
     $recv = $null
     $nextStats = [DateTime]::MinValue
     $nextNotif = [DateTime]::MinValue
+    $lastWpnStamp = ""
     $nextClip  = [DateTime]::MinValue
     $nextPing  = (Get-Date).AddSeconds(30)
     $script:MediaDue = [DateTime]::MinValue; $script:MediaForce = $true
@@ -790,7 +798,7 @@ function Start-Session($ws) {
 
     while ($ws.State -eq [Net.WebSockets.WebSocketState]::Open) {
         if (-not $recv) { $recv = $ws.ReceiveAsync($seg, [Threading.CancellationToken]::None) }
-        if ($recv.Wait(200)) {
+        if ($recv.Wait(75)) {
             $r = $recv.Result
             $recv = $null
             if ($r.MessageType -eq [Net.WebSockets.WebSocketMessageType]::Close) { Log "Server closed the connection"; break }
@@ -824,19 +832,23 @@ function Start-Session($ws) {
                 Send-Json $ws ([pscustomobject]@{ type = "clip"; text = $script:ClipText; at = $script:ClipAt })
                 $script:ClipDirty = $false
             }
-            $nextClip = $now.AddSeconds(1)
+            $nextClip = $now.AddSeconds(0.5)
         }
         if ($script:PowerPending -and (NowMs) -gt $script:PowerPending.at + 60000) { $script:PowerPending = $null; $script:PowerDirty = $true }
         if ($script:Watching -and $script:PowerDirty) {
             Send-Json $ws ([pscustomobject]@{ type = "power"; pending = $script:PowerPending })
             $script:PowerDirty = $false
         }
-        if ($NotifReady -and $now -ge $nextNotif) {
-            foreach ($n in Read-Notifications) {
-                Log "Notification from $($n.app): $($n.title)"
-                Send-Json $ws $n
+        if ($NotifReady) {
+            $wpnStamp = Get-WpnStamp
+            if ($wpnStamp -cne $lastWpnStamp -or $now -ge $nextNotif) {
+                $lastWpnStamp = $wpnStamp
+                foreach ($n in Read-Notifications) {
+                    Log "Notification from $($n.app): $($n.title)"
+                    Send-Json $ws $n
+                }
+                $nextNotif = $now.AddSeconds($NotifInterval)
             }
-            $nextNotif = $now.AddSeconds(1.5)
         }
         if ($now -ge $nextPing) {
             Send-Json $ws "ping"
