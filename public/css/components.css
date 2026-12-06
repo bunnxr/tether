@@ -488,6 +488,7 @@ input[type=range]::-moz-range-thumb {
 
 .dcvoice {
   display: inline-flex;
+  flex-direction: column;
   align-items: flex-start;
   gap: 8px;
   max-width: 100%
@@ -495,61 +496,72 @@ input[type=range]::-moz-range-thumb {
 
 .dcstack {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 108px;
-  overflow-y: auto;
+  flex-direction: row;
+  align-items: center;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 3px 4px 3px 2px;
   cursor: pointer;
   min-width: 0
 }
 
 .dcu {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  padding: 3px 8px 3px 4px;
-  border-radius: 99px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  transition: border-color .15s, box-shadow .15s, background .15s
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  transition: transform .15s, filter .15s
 }
 
-.dcu.speaking {
-  border-color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 12%, var(--surface));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 25%, transparent)
+.dcu + .dcu {
+  margin-left: -9px
 }
 
 .dcu .dcav {
-  width: 22px;
-  height: 22px;
-  font-size: 10px
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  box-shadow: 0 0 0 2.5px var(--bg);
+  transition: box-shadow .15s
 }
 
-.dcuname {
-  font: 500 12px/1.2 var(--sans);
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 118px
+.dcu.speaking {
+  z-index: 2
+}
+
+.dcu.speaking .dcav {
+  box-shadow: 0 0 0 2.5px var(--ok), 0 0 10px color-mix(in srgb, var(--ok) 45%, transparent)
+}
+
+.dcdot {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bad);
+  border: 2px solid var(--bg)
+}
+
+.dcdot.deaf {
+  background: var(--orange)
 }
 
 .dcbtns {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
   flex: none
 }
 
 .dcbtn {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--mute);
   transition: color .18s, background .18s, border-color .18s, transform .1s

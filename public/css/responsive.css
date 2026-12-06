@@ -727,26 +727,34 @@ body {
     margin: 0
   }
 
+  .clockslot .clockbox.has-dc {
+    grid-template-rows: auto auto auto auto minmax(0, 1fr)
+  }
+
   .clockslot .dcdock {
     grid-area: discord;
     align-self: end;
     justify-self: start;
     margin-bottom: clamp(4px, 1.4vh, 10px);
-    max-width: 100%
+    max-width: 100%;
+    animation: popIn .24s var(--ease)
   }
 
-  .clockslot .dcstack {
-    max-height: clamp(64px, 24vh, 104px)
+  .clockslot .clockbox.has-dc .dcdock {
+    align-self: start;
+    margin-top: 2px;
+    margin-bottom: clamp(6px, 2vh, 14px)
   }
 
   .clockslot .dcbtn {
-    width: clamp(25px, 7vh, 30px);
-    height: clamp(25px, 7vh, 30px)
+    width: clamp(34px, 8.8vh, 40px);
+    height: clamp(34px, 8.8vh, 40px)
   }
 
   .clockslot .clock {
     grid-area: clock;
-    font-size: clamp(72px, min(15vw, 34vh), 170px)
+    font-size: clamp(72px, min(15vw, 34vh), 170px);
+    transition: font-size .35s var(--ease)
   }
 
   .clockslot .minute {
@@ -959,6 +967,10 @@ body {
 
   .clockslot .clock {
     font-size: clamp(84px, min(17.5vw, 60vh), 240px)
+  }
+
+  .clockslot .clockbox.has-dc-voice .clock {
+    font-size: clamp(68px, min(14.5vw, 40vh), 175px)
   }
 
   .clockslot .minute {

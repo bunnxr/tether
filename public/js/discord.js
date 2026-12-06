@@ -66,6 +66,11 @@ export function renderDiscord() {
 
   // Clock dock: only shown once Discord RPC is authorized on the PC
   $("dcDock").hidden = !ready;
+  const cb = document.querySelector(".clockbox");
+  if (cb) {
+    cb.classList.toggle("has-dc", ready);
+    cb.classList.toggle("has-dc-voice", !!(ready && ch));
+  }
   if (!ready) {
     closeDcPop();
     return;
@@ -76,13 +81,13 @@ export function renderDiscord() {
 
   if (ch) {
     $("dcDockUsers").replaceChildren(...list.map((m) => {
-      const row = el("div", "dcu" + (m.speaking ? " speaking" : ""));
+      const item = el("div", "dcu" + (m.speaking ? " speaking" : ""));
+      item.title = m.name || "";
       const av = makeAvatar(m);
-      const name = el("span", "dcuname", m.name);
-      row.append(av, name);
-      if (m.mute || m.selfMute) row.append(el("span", "dctag" + (m.mute ? " srv" : ""), "M"));
-      if (m.deaf || m.selfDeaf) row.append(el("span", "dctag" + (m.deaf ? " srv" : ""), "D"));
-      return row;
+      item.append(av);
+      if (m.deaf || m.selfDeaf) item.append(el("span", "dcdot deaf", ""));
+      else if (m.mute || m.selfMute) item.append(el("span", "dcdot mute", ""));
+      return item;
     }));
   }
 
