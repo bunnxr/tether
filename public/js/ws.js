@@ -5,6 +5,7 @@ import { renderMedia, highlightNewTrack, showTrackPopup } from "./media.js";
 import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView, highlightNotif } from "./alerts.js";
 import { renderActions, renderPower, renderClip, renderProcs } from "./actions.js";
 import { renderDiscord } from "./discord.js";
+import { pushApproval, removeApproval, clearPcApprovals, syncSnapshotApprovals } from "./approvals.js";
 import { renderPcs, renderBlocked } from "./pcs.js";
 
 let ws, retry = 0, pingT, fails = 0;
@@ -39,11 +40,13 @@ function handle(m) {
       for (const p of m.pcs) pcs.set(p.pc, { ...(pcs.get(p.pc) || {}), online: true, info: p.info });
       for (const n of state.blocked) pcs.delete(n);
       state.notifs = m.notifs || [];
+      syncSnapshotApprovals(m.approvals || []);
       renderPcs(); renderNotifs(); renderAll(); renderBlocked();
       break;
     case "pc-removed":
       state.blocked = new Set(m.blocked || []);
       pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc); discords.delete(m.pc);
+      clearPcApprovals(m.pc);
       if (state.current === m.pc) state.current = "";
       renderPcs(); renderAll(); renderBlocked();
       toast("Removed " + m.pc, "ok");
@@ -56,7 +59,7 @@ function handle(m) {
       if (state.blocked.has(m.pc)) break;
       const p = pcs.get(m.pc) || {};
       p.online = m.online; if (m.info) p.info = m.info;
-      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); }
+      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); clearPcApprovals(m.pc); }
       pcs.set(m.pc, p);
       renderPcs(); renderAll();
       break;
@@ -115,6 +118,12 @@ function handle(m) {
     case "notifs-cleared":
       state.notifs = []; state.unread = 0; state.freshNotifId = null;
       updateBadge(); renderNotifs();
+      break;
+    case "approval":
+      if (m.a && !state.blocked.has(m.a.pc)) pushApproval(m.a, true);
+      break;
+    case "approval-done":
+      removeApproval(m.id);
       break;
     case "result":
       if (m.msg) toast(m.msg, m.ok ? "ok" : "err");

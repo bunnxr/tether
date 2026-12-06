@@ -58,6 +58,8 @@ New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 $LogFile    = Join-Path $Dir "agent.log"
 $ConfigFile = Join-Path $Dir "config.json"
 $IcoFile    = Join-Path $Dir "tether.ico"
+$HookCfgFile = Join-Path $Dir "hook.json"
+$HookScript  = Join-Path $Dir "tether-hook.ps1"
 $ShellTitle = "tether by bunnxr"
 
 # ---------------- native core (single compiled & cached DLL) ----------------
@@ -66,14 +68,18 @@ $script:ShellVt    = $false
 $CoreReady         = $false
 $CoreCs = @"
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace __NS__ {
     public static class ShellIcon {
@@ -430,6 +436,169 @@ namespace __NS__ {
         }
     }
 
+    public class HookReq {
+        public string Id;
+        public string Body;
+        public string Decision = "ask";
+        public string Reason = "";
+        public ManualResetEventSlim Done = new ManualResetEventSlim(false);
+    }
+
+    public static class HookBridge {
+        static TcpListener _lis;
+        static Thread _th;
+        static string _token = "";
+        static volatile bool _run;
+        static ConcurrentQueue<HookReq> _inbox = new ConcurrentQueue<HookReq>();
+        static ConcurrentDictionary<string, HookReq> _wait = new ConcurrentDictionary<string, HookReq>();
+        public static int Port { get; private set; }
+
+        public static int Start(string token) {
+            Stop();
+            _token = token ?? "";
+            _lis = new TcpListener(IPAddress.Loopback, 0);
+            _lis.Start();
+            Port = ((IPEndPoint)_lis.LocalEndpoint).Port;
+            _run = true;
+            _th = new Thread(AcceptLoop) { IsBackground = true };
+            _th.Start();
+            return Port;
+        }
+
+        public static void Stop() {
+            _run = false;
+            try { if (_lis != null) _lis.Stop(); } catch {}
+            _lis = null;
+            Port = 0;
+            ResolveAll("ask", "Agent stopped");
+        }
+
+        public static HookReq[] Drain() {
+            var list = new List<HookReq>();
+            HookReq r;
+            while (_inbox.TryDequeue(out r)) list.Add(r);
+            return list.ToArray();
+        }
+
+        public static bool Resolve(string id, string decision, string reason) {
+            HookReq r;
+            if (!_wait.TryRemove(id ?? "", out r)) return false;
+            r.Decision = string.IsNullOrEmpty(decision) ? "ask" : decision;
+            r.Reason = reason ?? "";
+            r.Done.Set();
+            return true;
+        }
+
+        public static void ResolveAll(string decision, string reason) {
+            HookReq r;
+            while (_inbox.TryDequeue(out r)) {
+                HookReq ignored;
+                _wait.TryRemove(r.Id, out ignored);
+                r.Decision = decision ?? "ask";
+                r.Reason = reason ?? "";
+                r.Done.Set();
+            }
+            foreach (var k in _wait.Keys) Resolve(k, decision, reason);
+        }
+
+        static void AcceptLoop() {
+            while (_run && _lis != null) {
+                try {
+                    TcpClient cli = _lis.AcceptTcpClient();
+                    ThreadPool.QueueUserWorkItem(HandleObj, cli);
+                } catch { if (!_run) break; }
+            }
+        }
+
+        static string Esc(string s) {
+            if (string.IsNullOrEmpty(s)) return "";
+            var sb = new StringBuilder(s.Length + 8);
+            foreach (char ch in s) {
+                if (ch == '\\') sb.Append("\\\\");
+                else if (ch == '"') sb.Append("\\\"");
+                else if (ch == '\r') sb.Append("\\r");
+                else if (ch == '\n') sb.Append("\\n");
+                else if (ch == '\t') sb.Append("\\t");
+                else if (ch >= ' ') sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        static void WriteHttp(NetworkStream ns, int code, string json) {
+            byte[] body = Encoding.UTF8.GetBytes(json ?? "{}");
+            string status = code == 200 ? "200 OK" : (code == 403 ? "403 Forbidden" : "400 Bad Request");
+            string hdr = string.Format("HTTP/1.1 {0}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {1}\r\nConnection: close\r\n\r\n", status, body.Length);
+            byte[] hb = Encoding.ASCII.GetBytes(hdr);
+            ns.Write(hb, 0, hb.Length);
+            ns.Write(body, 0, body.Length);
+            ns.Flush();
+        }
+
+        static void HandleObj(object state) {
+            var cli = (TcpClient)state;
+            try {
+                using (cli) {
+                    cli.ReceiveTimeout = 5000;
+                    cli.SendTimeout = 5000;
+                    NetworkStream ns = cli.GetStream();
+                    byte[] buf = new byte[8192];
+                    using (var ms = new MemoryStream()) {
+                        int hdrEnd = -1;
+                        while (ms.Length < 65536) {
+                            int n = ns.Read(buf, 0, buf.Length);
+                            if (n <= 0) break;
+                            ms.Write(buf, 0, n);
+                            byte[] cur = ms.GetBuffer();
+                            int len = (int)ms.Length;
+                            for (int i = 0; i <= len - 4; i++) {
+                                if (cur[i] == 13 && cur[i + 1] == 10 && cur[i + 2] == 13 && cur[i + 3] == 10) { hdrEnd = i; break; }
+                            }
+                            if (hdrEnd >= 0) break;
+                        }
+                        if (hdrEnd < 0) { WriteHttp(ns, 400, "{\"decision\":\"ask\"}"); return; }
+                        byte[] all = ms.ToArray();
+                        string head = Encoding.ASCII.GetString(all, 0, hdrEnd);
+                        string[] lines = head.Split(new string[] { "\r\n" }, StringSplitOptions.None);
+                        if (lines.Length == 0 || !lines[0].StartsWith("POST /hook")) { WriteHttp(ns, 400, "{\"decision\":\"ask\"}"); return; }
+                        int cl = 0; string tok = "";
+                        for (int i = 1; i < lines.Length; i++) {
+                            int c = lines[i].IndexOf(':');
+                            if (c <= 0) continue;
+                            string k = lines[i].Substring(0, c).Trim();
+                            string v = lines[i].Substring(c + 1).Trim();
+                            if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase)) int.TryParse(v, out cl);
+                            else if (k.Equals("X-Tether-Token", StringComparison.OrdinalIgnoreCase)) tok = v;
+                        }
+                        if (!string.IsNullOrEmpty(_token) && !string.Equals(tok, _token, StringComparison.Ordinal)) {
+                            WriteHttp(ns, 403, "{\"decision\":\"ask\"}");
+                            return;
+                        }
+                        if (cl <= 0 || cl > 262144) { WriteHttp(ns, 400, "{\"decision\":\"ask\"}"); return; }
+                        int bodyStart = hdrEnd + 4;
+                        byte[] bodyBytes = new byte[cl];
+                        int have = Math.Min(cl, all.Length - bodyStart);
+                        if (have > 0) Buffer.BlockCopy(all, bodyStart, bodyBytes, 0, have);
+                        while (have < cl) {
+                            int n = ns.Read(bodyBytes, have, cl - have);
+                            if (n <= 0) break;
+                            have += n;
+                        }
+                        var req = new HookReq { Id = Guid.NewGuid().ToString("N").Substring(0, 16), Body = Encoding.UTF8.GetString(bodyBytes, 0, have) };
+                        _wait[req.Id] = req;
+                        _inbox.Enqueue(req);
+                        if (!req.Done.Wait(90000)) {
+                            HookReq rem;
+                            _wait.TryRemove(req.Id, out rem);
+                            req.Decision = "ask";
+                            req.Reason = "Timed out waiting for phone";
+                        }
+                        WriteHttp(ns, 200, string.Format("{{\"decision\":\"{0}\",\"reason\":\"{1}\"}}", Esc(req.Decision), Esc(req.Reason)));
+                    }
+                }
+            } catch {}
+        }
+    }
+
     public class WpnRow { public long Id; public string Payload; public string App; }
 
     public static class WpnDb {
@@ -529,6 +698,7 @@ try {
     $script:T_Shell  = "$CoreNs.ShellIcon"   -as [type]
     $script:T_Native = "$CoreNs.Native"      -as [type]
     $script:T_Sys    = "$CoreNs.SysInfo"     -as [type]
+    $script:T_Hook   = "$CoreNs.HookBridge"  -as [type]
     $script:T_Pipe   = "$CoreNs.DiscordPipe" -as [type]
     $script:T_Wpn    = "$CoreNs.WpnDb"       -as [type]
     $CoreReady = $script:T_Sys -ne $null -and $script:T_Shell -ne $null
@@ -589,7 +759,7 @@ function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 # ---------------- agent settings: owner email, power controls, clipboard sync ----------------
 # Saved in config.json. Only "off" choices are stored (powerOff / clipOff), so new features default on;
 # older versions wrote "power", which is ignored.
-$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false; discordOff = $false }
+$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false; discordOff = $false; approvalsOff = $false }
 if (Test-Path $ConfigFile) {
     try {
         $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
@@ -597,6 +767,7 @@ if (Test-Path $ConfigFile) {
         if ($c.powerOff) { $Config.powerOff = $true }
         if ($c.clipOff) { $Config.clipOff = $true }
         if ($c.discordOff) { $Config.discordOff = $true }
+        if ($c.approvalsOff) { $Config.approvalsOff = $true }
     } catch {}
 }
 $EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
@@ -621,15 +792,17 @@ function Show-Settings {
         Write-Host ("  2) Power controls   " + (OnOff (-not $Config.powerOff)).PadRight(5) + "lock / sleep / restart / shut down from the panel")
         Write-Host ("  3) Clipboard sync   " + (OnOff (-not $Config.clipOff)).PadRight(5) + "share this PC's clipboard text with the panel")
         Write-Host ("  4) Discord voice    " + (OnOff (-not $Config.discordOff)).PadRight(5) + "view voice channel and control Discord mic")
-        Write-Host  "  5) Start the agent"
-        $choice = (Read-Host "  Choose 1-5 (Enter = start)").Trim()
+        Write-Host ("  5) Tool approvals   " + (OnOff (-not $Config.approvalsOff)).PadRight(5) + "approve Claude Code & Antigravity tools from the panel")
+        Write-Host  "  6) Start the agent"
+        $choice = (Read-Host "  Choose 1-6 (Enter = start)").Trim()
         switch ($choice) {
             "1" { Write-Host ""; $Config.email = Read-Email; Save-Config }
             "2" { $Config.powerOff = -not $Config.powerOff; Save-Config }
             "3" { $Config.clipOff = -not $Config.clipOff; Save-Config }
             "4" { $Config.discordOff = -not $Config.discordOff; Save-Config }
-            { $_ -in @("", "5") } { Write-Host ""; return }
-            default { Write-Host "  Type a number from 1 to 5." -ForegroundColor Yellow }
+            "5" { $Config.approvalsOff = -not $Config.approvalsOff; Save-Config }
+            { $_ -in @("", "6") } { Write-Host ""; return }
+            default { Write-Host "  Type a number from 1 to 6." -ForegroundColor Yellow }
         }
     }
 }
@@ -677,6 +850,7 @@ $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
 $ClipboardSync = -not $Config.clipOff
 $DiscordEnabled = -not $Config.discordOff
+$AllowApprovals = -not $Config.approvalsOff
 
 # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -1533,6 +1707,13 @@ function Handle-Message($ws, [string]$text) {
                 "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "clip-set" { $res = Set-ClipText ([string]$m.text) }
                 "discord"  { $res = Invoke-Discord $m; $quiet = $res[0] }
+                "approve"  {
+                    $ok = $false
+                    if ($HookReady) { $ok = $script:T_Hook::Resolve([string]$m.id, [string]$m.action, "Decided from Tether panel") }
+                    $script:ActiveApprovals.Remove([string]$m.id)
+                    $res = @($ok, $(if ($ok) { "" } else { "Approval request already expired" }))
+                    $quiet = $ok
+                }
                 "power"    { $r = Invoke-Power ([string]$m.action); $res = @($r[0], $r[1]); $after = $r[2] }
                 "quit"     { $script:Stopping = $true; $res = @($true, "Terminating Tether agent") }
                 default    { $res = @($false, "Unknown command") }
@@ -1555,6 +1736,212 @@ function Get-WpnStamp {
     try {
         return ([IO.File]::GetLastWriteTimeUtc($WpnPath).Ticks.ToString() + ":" + [IO.File]::GetLastWriteTimeUtc("$WpnPath-wal").Ticks.ToString())
     } catch { return "" }
+}
+
+# ---------------- Remote tool approval hooks (Claude Code & Antigravity) ----------------
+$script:HookReady = $false
+$script:ActiveApprovals = @{}
+
+function Install-AgentHooks([bool]$enable) {
+    $hookSrc = @'
+param([string]$Source = "antigravity")
+$ErrorActionPreference = "SilentlyContinue"
+$dir = Join-Path $env:LOCALAPPDATA "Tether"
+$cfgPath = Join-Path $dir "hook.json"
+function Out-Fallback([string]$reason = "") {
+    if ($Source -eq "claude") { Write-Output "{}"; return }
+    $o = @{ decision = "ask" }
+    if ($reason) { $o.reason = $reason }
+    Write-Output ($o | ConvertTo-Json -Compress)
+}
+try {
+    [Console]::InputEncoding = [Text.Encoding]::UTF8
+    $raw = [Console]::In.ReadToEnd()
+    if (-not (Test-Path $cfgPath)) { Out-Fallback; exit 0 }
+    $cfg = Get-Content -Path $cfgPath -Raw | ConvertFrom-Json
+    if (-not $cfg.port -or [int]$cfg.port -le 0) { Out-Fallback; exit 0 }
+    if (-not $raw -or -not $raw.Trim()) { $raw = "{}" }
+    $body = '{"source":"' + $Source + '","payload":' + $raw.Trim() + '}'
+    $req = [Net.HttpWebRequest]::Create("http://127.0.0.1:" + $cfg.port + "/hook")
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.Proxy = $null
+    $req.ServicePoint.Expect100Continue = $false
+    $req.Timeout = 95000
+    $req.ReadWriteTimeout = 95000
+    if ($cfg.token) { $req.Headers.Add("X-Tether-Token", [string]$cfg.token) }
+    $bytes = [Text.Encoding]::UTF8.GetBytes($body)
+    $req.ContentLength = $bytes.Length
+    $rs = $req.GetRequestStream()
+    $rs.Write($bytes, 0, $bytes.Length)
+    $rs.Close()
+    $resp = $req.GetResponse()
+    $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+    $resTxt = $sr.ReadToEnd()
+    $sr.Close()
+    $resp.Close()
+    $res = $resTxt | ConvertFrom-Json
+    $dec = if ($res.decision -in @("allow","deny","ask","force_ask")) { [string]$res.decision } else { "ask" }
+    $rsn = if ($res.reason) { [string]$res.reason } else { "" }
+    if ($Source -eq "claude") {
+        if ($dec -eq "force_ask") { $dec = "ask" }
+        $out = @{ hookSpecificOutput = @{ hookEventName = "PreToolUse"; permissionDecision = $dec; permissionDecisionReason = $rsn } }
+        Write-Output ($out | ConvertTo-Json -Depth 4 -Compress)
+    } else {
+        $out = @{ decision = $dec }
+        if ($rsn) { $out.reason = $rsn }
+        Write-Output ($out | ConvertTo-Json -Compress)
+    }
+} catch {
+    Out-Fallback
+}
+exit 0
+'@
+    if ($enable) {
+        try {
+            $cur = if (Test-Path $HookScript) { Get-Content -Path $HookScript -Raw } else { "" }
+            if ($cur -cne $hookSrc) { [IO.File]::WriteAllText($HookScript, $hookSrc, [Text.UTF8Encoding]::new($false)) }
+        } catch {}
+    }
+
+    $claudeCmd = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$HookScript`" -Source claude"
+    $agyCmd    = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$HookScript`" -Source antigravity"
+
+    # Claude Code (~/.claude/settings.json)
+    $claudeDir = Join-Path $env:USERPROFILE ".claude"
+    $claudeCfg = Join-Path $claudeDir "settings.json"
+    if (Test-Path $claudeDir) {
+        try {
+            $root = if (Test-Path $claudeCfg) { Get-Content -Path $claudeCfg -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+            if (-not $root) { $root = [pscustomobject]@{} }
+            $hooksObj = if ($root.PSObject.Properties["hooks"]) { $root.hooks } else { [pscustomobject]@{} }
+            $pre = @()
+            if ($hooksObj.PSObject.Properties["PreToolUse"] -and $hooksObj.PreToolUse) {
+                $pre = @($hooksObj.PreToolUse | Where-Object {
+                    $has = $false
+                    if ($_.hooks) { foreach ($h in $_.hooks) { if ([string]$h.command -like "*tether-hook.ps1*") { $has = $true } } }
+                    -not $has
+                })
+            }
+            if ($enable) {
+                $pre += [pscustomobject]@{
+                    matcher = "Bash|Edit|Write|MultiEdit"
+                    hooks   = @([pscustomobject]@{ type = "command"; command = $claudeCmd; timeout = 100 })
+                }
+            }
+            if ($hooksObj.PSObject.Properties["PreToolUse"]) { $hooksObj.PreToolUse = $pre }
+            else { $hooksObj | Add-Member -NotePropertyName "PreToolUse" -NotePropertyValue $pre }
+            if ($root.PSObject.Properties["hooks"]) { $root.hooks = $hooksObj }
+            else { $root | Add-Member -NotePropertyName "hooks" -NotePropertyValue $hooksObj }
+            [IO.File]::WriteAllText($claudeCfg, ($root | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+        } catch {}
+    }
+
+    # Antigravity global hooks (~/.gemini/config/hooks.json)
+    $gemDir = Join-Path $env:USERPROFILE ".gemini"
+    $agyCfgDir = Join-Path $gemDir "config"
+    $agyCfg = Join-Path $agyCfgDir "hooks.json"
+    if (Test-Path $gemDir) {
+        try {
+            if (-not (Test-Path $agyCfgDir)) { New-Item -ItemType Directory -Force -Path $agyCfgDir | Out-Null }
+            $root = if (Test-Path $agyCfg) { Get-Content -Path $agyCfg -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+            if (-not $root) { $root = [pscustomobject]@{} }
+            if ($enable) {
+                $entry = [pscustomobject]@{
+                    PreToolUse = @(
+                        [pscustomobject]@{
+                            matcher = "run_command|write_to_file|replace_file_content|multi_replace_file_content"
+                            hooks   = @([pscustomobject]@{ type = "command"; command = $agyCmd; timeout = 100 })
+                        }
+                    )
+                }
+                if ($root.PSObject.Properties["tether-approval"]) { $root."tether-approval" = $entry }
+                else { $root | Add-Member -NotePropertyName "tether-approval" -NotePropertyValue $entry }
+                [IO.File]::WriteAllText($agyCfg, ($root | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+            } elseif ($root.PSObject.Properties["tether-approval"]) {
+                $root.PSObject.Properties.Remove("tether-approval")
+                [IO.File]::WriteAllText($agyCfg, ($root | ConvertTo-Json -Depth 12), [Text.UTF8Encoding]::new($false))
+            }
+        } catch {}
+    }
+}
+
+function Convert-HookRequest($item) {
+    $src = "antigravity"; $tool = "tool"; $summary = ""; $detail = ""; $cwd = ""; $sess = ""
+    try {
+        $j = $item.Body | ConvertFrom-Json
+        if ($j.source -eq "claude") { $src = "claude" }
+        $p = $j.payload
+        if ($p) {
+            if ($p.cwd) { $cwd = Split-Path ([string]$p.cwd) -Leaf }
+            if ($src -eq "claude") {
+                $tool = [string]$p.tool_name
+                if ($p.session_id) { $sess = ([string]$p.session_id).Substring(0, [math]::Min(8, ([string]$p.session_id).Length)) }
+                $ti = $p.tool_input
+                if ($ti) {
+                    if ($ti.command) {
+                        $summary = if ($ti.description) { [string]$ti.description } else { ([string]$ti.command -split "\r?\n")[0] }
+                        $detail = [string]$ti.command
+                    } elseif ($ti.file_path) {
+                        $summary = [string]$ti.file_path
+                        $detail = $ti | ConvertTo-Json -Depth 4
+                    } else {
+                        $detail = $ti | ConvertTo-Json -Depth 4
+                    }
+                }
+            } else {
+                $tc = $p.toolCall
+                if ($p.modelName) { $sess = [string]$p.modelName }
+                if ($tc) {
+                    $tool = [string]$tc.name
+                    $a = $tc.args
+                    if ($a) {
+                        if ($a.CommandLine) {
+                            $summary = if ($a.Cwd) { [string]$a.Cwd } else { [string]$p.cwd }
+                            $detail = [string]$a.CommandLine
+                        } elseif ($a.TargetFile) {
+                            $summary = [string]$a.TargetFile
+                            $detail = $a | ConvertTo-Json -Depth 4
+                        } elseif ($a.AbsolutePath) {
+                            $summary = [string]$a.AbsolutePath
+                            $detail = $a | ConvertTo-Json -Depth 4
+                        } else {
+                            $detail = $a | ConvertTo-Json -Depth 4
+                        }
+                    }
+                }
+            }
+        }
+    } catch { $detail = [string]$item.Body }
+    if ($summary.Length -gt 280) { $summary = $summary.Substring(0, 280) + "..." }
+    if ($detail.Length -gt 3800) { $detail = $detail.Substring(0, 3800) + "`n..." }
+    [pscustomobject]@{
+        id        = [string]$item.Id
+        source    = $src
+        tool      = $tool
+        summary   = $summary
+        detail    = $detail
+        cwd       = $cwd
+        session   = $sess
+        createdAt = (NowMs)
+        expiresAt = (NowMs) + 90000
+    }
+}
+
+if ($AllowApprovals -and $CoreReady -and $script:T_Hook) {
+    try {
+        Install-AgentHooks $true
+        $hookTok = [Guid]::NewGuid().ToString("N")
+        $hookPort = $script:T_Hook::Start($hookTok)
+        @{ port = $hookPort; token = $hookTok } | ConvertTo-Json -Compress | Set-Content -Path $HookCfgFile -Encoding UTF8
+        $script:HookReady = $true
+        Log "Tool approval hooks ready on 127.0.0.1:$hookPort"
+    } catch {
+        Log "Tool approval bridge unavailable: $($_.Exception.Message)"
+    }
+} else {
+    Install-AgentHooks $false
+    if (Test-Path $HookCfgFile) { try { Remove-Item $HookCfgFile -Force } catch {} }
 }
 
 function Start-Session($ws) {
@@ -1628,6 +2015,27 @@ function Start-Session($ws) {
             }
         }
         Step-Discord $ws
+        if ($script:HookReady) {
+            foreach ($hr in $script:T_Hook::Drain()) {
+                if (-not $script:Watching) {
+                    [void]$script:T_Hook::Resolve($hr.Id, "ask", "Tether panel is not open")
+                    continue
+                }
+                $ap = Convert-HookRequest $hr
+                $script:ActiveApprovals[$ap.id] = $ap.expiresAt
+                Log "Approval request [$($ap.source)] $($ap.tool): $($ap.summary)"
+                Send-Json $ws ([pscustomobject]@{ type = "approval"; req = $ap })
+            }
+            if ($script:ActiveApprovals.Count -gt 0) {
+                $nowMs = NowMs
+                foreach ($k in @($script:ActiveApprovals.Keys)) {
+                    if ($nowMs -gt $script:ActiveApprovals[$k]) {
+                        $script:ActiveApprovals.Remove($k)
+                        try { Send-Json $ws ([pscustomobject]@{ type = "approval-done"; id = $k }) } catch {}
+                    }
+                }
+            }
+        }
         if ($now -ge $nextTitle) {
             Set-ShellIdentity $false
             $nextTitle = $now.AddSeconds(4)
@@ -1643,30 +2051,36 @@ function Start-Session($ws) {
 $backoff = 1
 $script:Stopping = $false
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
-Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }) + "; discord " + $(if ($DiscordEnabled -and $DcPipeReady) { "on" } else { "off" }))
-while (-not $script:Stopping) {
-    $script:Watching = $false
-    $ws = New-Object System.Net.WebSockets.ClientWebSocket
-    try {
-        $ws.Options.SetRequestHeader("Authorization", "Bearer $Email")
-        $ws.Options.KeepAliveInterval = [TimeSpan]::FromSeconds(20)
-        $uri = [Uri]("{0}?pc={1}" -f $Server, [Uri]::EscapeDataString($PcName))
-        Log "Connecting..."
-        if (-not $ws.ConnectAsync($uri, [Threading.CancellationToken]::None).Wait(15000)) { throw "connect timed out" }
-        Log "Connected"
-        $backoff = 1
-        Start-Session $ws
-    } catch {
-        $e = $_.Exception
-        $msg = $e.Message
-        while ($e.InnerException) { $e = $e.InnerException; $msg += " | " + $e.Message }
-        Log "Connection lost: $msg"
-        if ($msg -match "'401'") { Log "$Email isn't registered in the Worker. Add it as a *_TOKEN secret, or run with -Reset to use another email." }
-        if ($msg -match "'403'") { Log "This PC was removed in the panel. Allow it again under Settings > Removed PCs." }
-    } finally {
-        try { $ws.Dispose() } catch {}
+Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }) + "; discord " + $(if ($DiscordEnabled -and $DcPipeReady) { "on" } else { "off" }) + "; approvals " + $(if ($script:HookReady) { "on" } else { "off" }))
+try {
+    while (-not $script:Stopping) {
+        $script:Watching = $false
+        $ws = New-Object System.Net.WebSockets.ClientWebSocket
+        try {
+            $ws.Options.SetRequestHeader("Authorization", "Bearer $Email")
+            $ws.Options.KeepAliveInterval = [TimeSpan]::FromSeconds(20)
+            $uri = [Uri]("{0}?pc={1}" -f $Server, [Uri]::EscapeDataString($PcName))
+            Log "Connecting..."
+            if (-not $ws.ConnectAsync($uri, [Threading.CancellationToken]::None).Wait(15000)) { throw "connect timed out" }
+            Log "Connected"
+            $backoff = 1
+            Start-Session $ws
+        } catch {
+            $e = $_.Exception
+            $msg = $e.Message
+            while ($e.InnerException) { $e = $e.InnerException; $msg += " | " + $e.Message }
+            Log "Connection lost: $msg"
+            if ($msg -match "'401'") { Log "$Email isn't registered in the Worker. Add it as a *_TOKEN secret, or run with -Reset to use another email." }
+            if ($msg -match "'403'") { Log "This PC was removed in the panel. Allow it again under Settings > Removed PCs." }
+        } finally {
+            if ($script:HookReady) { $script:T_Hook::ResolveAll("ask", "Reconnecting to Tether"); $script:ActiveApprovals.Clear() }
+            try { $ws.Dispose() } catch {}
+        }
+        Start-Sleep -Seconds $backoff
+        $backoff = [math]::Min($backoff * 2, 30)
     }
-    Start-Sleep -Seconds $backoff
-    $backoff = [math]::Min($backoff * 2, 30)
+} finally {
+    if ($script:HookReady) { $script:T_Hook::Stop() }
+    if (Test-Path $HookCfgFile) { try { Remove-Item $HookCfgFile -Force } catch {} }
 }
 }

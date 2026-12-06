@@ -56,6 +56,7 @@ export const state = {
   homeSec: null, // null = the clock (the default screen)
   trackPause: 0,
   firstTick: true,
+  approvals: [],
 };
 
 export const cur = () => pcs.get(state.current);

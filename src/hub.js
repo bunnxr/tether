@@ -3,6 +3,7 @@ import { DurableObject } from "cloudflare:workers";
 
 export const PC_NAME_RE = /^[A-Za-z0-9._-]{1,40}$/;
 const MAX_NOTIFS = 50;
+const MAX_APPROVALS = 25;
 
 export class Hub extends DurableObject {
   constructor(ctx, env) {
@@ -95,6 +96,23 @@ export class Hub extends DurableObject {
           this.broadcast({ type: "notif", n });
           break;
         }
+        case "approval": {
+          const a = sanitizeApproval(pc, msg.req);
+          if (!a) break;
+          const list = (await this.approvals()).filter((x) => x.id !== a.id);
+          list.push(a);
+          await this.ctx.storage.put("approvals", list.slice(-MAX_APPROVALS));
+          this.broadcast({ type: "approval", a });
+          break;
+        }
+        case "approval-done": {
+          const id = str(msg.id, 40);
+          if (!id) break;
+          const list = (await this.approvals()).filter((x) => x.id !== id);
+          await this.ctx.storage.put("approvals", list);
+          this.broadcast({ type: "approval-done", pc, id });
+          break;
+        }
         case "result":
           this.broadcast({ type: "result", pc, ok: !!msg.ok, msg: str(msg.msg, 300) });
           break;
@@ -113,6 +131,11 @@ export class Hub extends DurableObject {
           action: str(msg.action, 20), value: num(msg.value), on: !!msg.on, text: str(msg.text, 100000),
         };
         for (const a of agents) this.send(a, cmd);
+        if (cmd.cmd === "approve" && cmd.id) {
+          const list = (await this.approvals()).filter((x) => x.id !== cmd.id);
+          await this.ctx.storage.put("approvals", list);
+          this.broadcast({ type: "approval-done", pc: msg.pc, id: cmd.id });
+        }
         break;
       }
       case "refresh":
@@ -153,17 +176,26 @@ export class Hub extends DurableObject {
     this.onGone(ws);
   }
 
-  onGone(ws) {
+  async onGone(ws) {
     const me = ws.deserializeAttachment() || {};
     if (me.role === "agent") {
       const still = this.ctx.getWebSockets("agent:" + me.pc).filter((s) => s !== ws);
-      if (!still.length) this.broadcast({ type: "pc", pc: me.pc, online: false });
+      if (!still.length) {
+        const list = (await this.approvals()).filter((x) => x.pc !== me.pc);
+        await this.ctx.storage.put("approvals", list);
+        this.broadcast({ type: "pc", pc: me.pc, online: false });
+      }
     } else if (me.role === "ui") {
       if (!this.uis().filter((s) => s !== ws).length) this.toAgents({ type: "watch", on: false });
     }
   }
 
   async blocked() { return (await this.ctx.storage.get("blocked")) || []; }
+  async approvals() {
+    const now = Date.now();
+    const raw = (await this.ctx.storage.get("approvals")) || [];
+    return raw.filter((a) => a && a.id && a.expiresAt > now);
+  }
 
   async snapshot(me) {
     const pcs = [];
@@ -174,7 +206,8 @@ export class Hub extends DurableObject {
       seen.add(pc);
       pcs.push({ pc, online: true, info: (await this.ctx.storage.get("pc:" + pc)) || {} });
     }
-    return { type: "snapshot", me, pcs, blocked: await this.blocked(), notifs: (await this.ctx.storage.get("notifs")) || [] };
+    const approvals = (await this.approvals()).filter((a) => seen.has(a.pc));
+    return { type: "snapshot", me, pcs, blocked: await this.blocked(), notifs: (await this.ctx.storage.get("notifs")) || [], approvals };
   }
 
   uis() { return this.ctx.getWebSockets("ui"); }
@@ -185,6 +218,24 @@ export class Hub extends DurableObject {
 
 function str(v, max) { return typeof v === "string" ? v.slice(0, max) : ""; }
 function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+function sanitizeApproval(pc, req) {
+  req = req && typeof req === "object" ? req : {};
+  const id = str(req.id, 40);
+  if (!id) return null;
+  return {
+    id,
+    pc,
+    source: req.source === "claude" ? "claude" : "antigravity",
+    tool: str(req.tool, 60) || "tool",
+    summary: str(req.summary, 300),
+    detail: str(req.detail, 4000),
+    cwd: str(req.cwd, 200),
+    session: str(req.session, 80),
+    createdAt: num(req.createdAt) || Date.now(),
+    expiresAt: num(req.expiresAt) || (Date.now() + 90000),
+  };
+}
 
 function sanitizeInfo(info) {
   info = info && typeof info === "object" ? info : {};

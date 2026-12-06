@@ -1431,3 +1431,109 @@ input::placeholder {
   color: var(--orange)
 }
 
+/* ---------- Remote tool approval popup ---------- */
+.pcpop-card.approval {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px
+}
+
+.aphead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0
+}
+
+.apbadge {
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 99px;
+  font: 600 11px/1 var(--sans);
+  letter-spacing: .02em
+}
+
+.apbadge.claude {
+  background: color-mix(in srgb, var(--orange) 18%, transparent);
+  color: var(--orange);
+  border: 1px solid color-mix(in srgb, var(--orange) 38%, transparent)
+}
+
+.apbadge.agy {
+  background: color-mix(in srgb, var(--acc) 18%, transparent);
+  color: var(--acc-text);
+  border: 1px solid color-mix(in srgb, var(--acc) 38%, transparent)
+}
+
+.apmeta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 12px var(--sans);
+  color: var(--mute)
+}
+
+.apttl {
+  flex: none;
+  font: 500 11.5px var(--mono);
+  color: var(--dim);
+  font-feature-settings: "tnum" 1
+}
+
+.apbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0
+}
+
+.aptool {
+  font: 600 15px/1.25 var(--sans);
+  color: var(--ink)
+}
+
+.apsum {
+  font: 500 13px/1.35 var(--sans);
+  color: var(--mute);
+  overflow-wrap: anywhere
+}
+
+.apcode {
+  margin: 0;
+  padding: 11px 12px;
+  max-height: min(36dvh, 240px);
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font: 400 12.5px/1.45 var(--mono);
+  color: var(--ink);
+  white-space: pre-wrap;
+  word-break: break-word
+}
+
+.apacts {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 8px
+}
+
+.apacts .btn {
+  min-height: 44px;
+  padding: 0 12px;
+  font-weight: 600
+}
+
+.btn.allow {
+  background: var(--ok);
+  border-color: transparent;
+  color: #050609
+}
+
+.btn.allow:hover {
+  filter: brightness(1.06)
+}
+
