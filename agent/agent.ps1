@@ -765,11 +765,17 @@ function Handle-Message($ws, [string]$text) {
                 "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "clip-set" { $res = Set-ClipText ([string]$m.text) }
                 "power"    { $r = Invoke-Power ([string]$m.action); $res = @($r[0], $r[1]); $after = $r[2] }
+                "quit"     { $script:Stopping = $true; $res = @($true, "Terminating Tether agent") }
                 default    { $res = @($false, "Unknown command") }
             }
             if (-not $quiet) {
                 Log "cmd $($m.cmd) $($m.id)$($m.pid)$($m.action) -> $($res[1])"
                 Send-Json $ws ([pscustomobject]@{ type = "result"; ok = $res[0]; msg = $res[1] })
+            }
+            if ($script:Stopping) {
+                Log "Stopped from panel"
+                try { $ws.CloseAsync([Net.WebSockets.WebSocketCloseStatus]::NormalClosure, "Stopped from panel", [Threading.CancellationToken]::None).Wait(2000) } catch {}
+                return
             }
             if ($after) { Start-Sleep -Milliseconds 300; & $after }
         }
@@ -796,7 +802,7 @@ function Start-Session($ws) {
     $script:MediaDue = [DateTime]::MinValue; $script:MediaForce = $true
     $lastMediaKey = ""; $lastMediaSent = [DateTime]::MinValue
 
-    while ($ws.State -eq [Net.WebSockets.WebSocketState]::Open) {
+    while ($ws.State -eq [Net.WebSockets.WebSocketState]::Open -and -not $script:Stopping) {
         if (-not $recv) { $recv = $ws.ReceiveAsync($seg, [Threading.CancellationToken]::None) }
         if ($recv.Wait(75)) {
             $r = $recv.Result
@@ -859,9 +865,10 @@ function Start-Session($ws) {
 
 # ---------------- main loop ----------------
 $backoff = 1
+$script:Stopping = $false
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
 Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
-while ($true) {
+while (-not $script:Stopping) {
     $script:Watching = $false
     $ws = New-Object System.Net.WebSockets.ClientWebSocket
     try {

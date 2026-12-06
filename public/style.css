@@ -1129,21 +1129,129 @@ input[type=range]::-moz-range-thumb {
 .pgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px
+  gap: 8px
 }
 
 .pgrid .btn {
-  min-height: 54px;
-  font-size: 15px;
+  min-height: 46px;
+  font-size: 14px;
   font-weight: 600
 }
 
 .pgrid .btn.cancel {
   grid-column: 1/-1;
-  min-height: 42px;
-  font-size: 13px;
+  min-height: 38px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--mute)
+}
+
+/* ---------- PC quick-actions popup ---------- */
+.pcpop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: rgba(0, 0, 0, .52);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: popFade .2s var(--ease)
+}
+
+.pcpop-card {
+  width: min(390px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--solid);
+  border: 1px solid var(--border2);
+  box-shadow: var(--shadow);
+  animation: popIn .24s var(--ease)
+}
+
+.pcpop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px
+}
+
+.pcpop-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0
+}
+
+.pcpop-id .dot {
+  animation: none
+}
+
+.pcpop-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px
+}
+
+.pcpop-meta b {
+  font: 600 16px/1.2 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.pcpop-meta small {
+  font: 400 12px/1.25 var(--sans);
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.pcpop-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--mute);
+  transition: color .2s, background .2s, border-color .2s
+}
+
+.pcpop-x:hover {
+  color: var(--ink);
+  background: var(--surface2);
+  border-color: var(--border2)
+}
+
+.pcpop-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair)
+}
+
+.pcpop-foot .btn {
+  min-height: 44px;
+  font-size: 13.5px
+}
+
+@keyframes popFade {
+  from { opacity: 0 }
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(8px) scale(.97) }
 }
 
 .pend {
@@ -1487,15 +1595,16 @@ input::placeholder {
 /* ---------- toasts ---------- */
 #toasts {
   position: fixed;
-  left: 50%;
-  bottom: calc(var(--navh) + 28px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  top: max(12px, env(safe-area-inset-top));
+  right: var(--padR, max(14px, env(safe-area-inset-right)));
+  left: auto;
+  bottom: auto;
   z-index: 80;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: center;
-  width: min(420px, calc(100vw - 24px));
+  align-items: flex-end;
+  width: min(340px, calc(100vw - 24px));
   pointer-events: none
 }
 
@@ -1503,7 +1612,8 @@ input::placeholder {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   padding: 12px 16px;
   border-radius: 14px;
   background: var(--toastbg);
@@ -1514,7 +1624,7 @@ input::placeholder {
   font: 500 14px/1.4 var(--sans);
   overflow-wrap: anywhere;
   opacity: 0;
-  transform: translateY(10px) scale(.98);
+  transform: translateX(18px) translateY(-6px) scale(.97);
   transition: opacity .3s, transform .35s var(--ease)
 }
 
@@ -1717,11 +1827,6 @@ input::placeholder {
   #rmPc:not(.armed) {
     padding: 0 14px
   }
-
-  #toasts {
-    bottom: max(20px, env(safe-area-inset-bottom));
-    left: calc(var(--side) + (100vw - var(--side)) / 2)
-  }
 }
 
 @media (orientation:landscape) and (min-width:600px) and (min-height:501px) and (min-height:640px) {
@@ -1767,15 +1872,6 @@ input::placeholder {
 }
 
 @media (orientation:portrait) and (max-width:699px) {
-  #toasts {
-    top: max(12px, env(safe-area-inset-top));
-    bottom: auto
-  }
-
-  .toast {
-    transform: translateY(-10px) scale(.98)
-  }
-
   .prow {
     grid-template-columns: minmax(0, 1fr) 54px 62px 62px;
     gap: 8px;
@@ -2205,11 +2301,6 @@ body {
     min-height: 40px
   }
 
-  .pgrid .btn {
-    min-height: 62px;
-    font-size: 17px
-  }
-
   .seg button {
     font-size: 14px;
     padding: 9px 13px
@@ -2407,18 +2498,6 @@ body {
   .acts {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr))
   }
-
-  .pgrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr))
-  }
-
-  .pgrid .btn.cancel {
-    grid-column: 1/-1
-  }
-
-  #toasts {
-    bottom: max(14px, env(safe-area-inset-bottom))
-  }
 }
 
 /* ---------- phones held sideways: fill each screen ---------- */
@@ -2478,7 +2557,6 @@ body {
   }
 
   #actions,
-  #powerWrap>.card,
   #mediaWrap>.card,
   #clipWrap>.card {
     flex: 1;
@@ -2498,28 +2576,6 @@ body {
 
   .act .l {
     font-size: clamp(17px, 2.5vw, 24px)
-  }
-
-  .power {
-    display: flex;
-    flex-direction: column
-  }
-
-  .pgrid {
-    flex: 1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-template-rows: 1fr auto
-  }
-
-  .pgrid .btn {
-    height: 100%;
-    min-height: 0;
-    font-size: clamp(16px, 2.3vw, 22px)
-  }
-
-  .pgrid .btn.cancel {
-    height: auto;
-    min-height: 44px
   }
 
   .media {
@@ -2591,12 +2647,8 @@ body {
     order: 2
   }
 
-  #powerWrap {
-    order: 3
-  }
-
   #clipWrap {
-    order: 4
+    order: 3
   }
 }
 
@@ -2776,20 +2828,6 @@ body {
     font-size: clamp(9.5px, 1.3vw, 12px)
   }
 
-  .pgrid {
-    gap: clamp(8px, 1.4vw, 14px)
-  }
-
-  .pgrid .btn {
-    font-size: clamp(16px, 2.8vw, 28px);
-    border-radius: clamp(14px, 3.5vh, 22px)
-  }
-
-  .pgrid .btn.cancel {
-    font-size: clamp(12px, 1.7vw, 16px);
-    min-height: clamp(38px, 11vh, 52px)
-  }
-
   /* Alerts / Clipboard */
   .notif {
     padding: clamp(10px, 3vh, 18px) clamp(14px, 2.2vw, 22px)
@@ -2913,11 +2951,6 @@ body {
 
   .act .st {
     font-size: clamp(10px, 2.9vw, 12.5px)
-  }
-
-  .pgrid .btn {
-    min-height: clamp(58px, 17vw, 82px);
-    font-size: clamp(16px, 4.8vw, 22px)
   }
 
   .art {

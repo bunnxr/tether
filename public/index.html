@@ -70,21 +70,6 @@
           <h2>Launch</h2>
           <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
           </div>
-
-          <div id="powerWrap" class="sect" hidden>
-            <h2>Power</h2>
-            <div class="card power">
-              <div class="pend" id="pend" hidden><span id="pendTxt"></span><button class="btn sm" type="button" data-power="cancel">Cancel</button></div>
-              <div class="pgrid" id="pgrid">
-                <button class="btn" type="button" data-power="lock">Lock</button>
-                <button class="btn" type="button" data-power="sleep" data-confirm="1">Sleep</button>
-                <button class="btn danger" type="button" data-power="restart" data-confirm="1">Restart</button>
-                <button class="btn danger" type="button" data-power="shutdown" data-confirm="1">Shut down</button>
-                <button class="btn cancel" type="button" data-power="cancel">Cancel a pending shut down</button>
-              </div>
-              <div class="poff" id="poff" hidden>Power controls are turned off on this PC. Turn them on in the agent's settings menu: press <code>S</code> when it starts, then option <code>2</code>.</div>
-            </div>
-          </div>
         </div>
 
         <div class="col2">
@@ -195,6 +180,8 @@
           <div class="seg" data-key="snd" role="group" aria-label="Sound"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
         <div class="row"><div class="tx"><b>Auto-show alerts</b><small>Switches to alerts for 6 s, then returns to your page</small></div>
           <div class="seg" data-key="flash" role="group" aria-label="Auto-show alerts"><button type="button" data-v="1">On</button><button type="button" data-v="0">Off</button></div></div>
+        <div class="row"><div class="tx"><b>On song change</b><small>Popup banner, switch to player for 6 s, or off</small></div>
+          <div class="seg" data-key="songAlert" role="group" aria-label="On song change"><button type="button" data-v="popup">Popup</button><button type="button" data-v="switch">Switch</button><button type="button" data-v="off">Off</button></div></div>
         <div class="row"><div class="tx"><b>Try it</b></div><button class="btn sm" id="testA" type="button">Test alert</button></div>
       </div>
 
@@ -207,6 +194,37 @@
       </div>
     </section>
   </main>
+</div>
+
+<div class="pcpop" id="pcPop" hidden role="dialog" aria-modal="true" aria-labelledby="popPcName">
+  <div class="pcpop-card">
+    <div class="pcpop-head">
+      <div class="pcpop-id">
+        <span class="dot" id="popPcDot"></span>
+        <div class="pcpop-meta">
+          <b id="popPcName">No PC</b>
+          <small id="popPcSub">Offline</small>
+        </div>
+      </div>
+      <button class="pcpop-x" id="popClose" type="button" aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="pend" id="pend" hidden><span id="pendTxt"></span><button class="btn sm" type="button" data-power="cancel">Cancel</button></div>
+    <div class="pgrid" id="pgrid">
+      <button class="btn" type="button" data-power="lock">Lock</button>
+      <button class="btn" type="button" data-power="sleep" data-confirm="1">Sleep</button>
+      <button class="btn danger" type="button" data-power="restart" data-confirm="1">Restart</button>
+      <button class="btn danger" type="button" data-power="shutdown" data-confirm="1">Shut down</button>
+      <button class="btn cancel" type="button" data-power="cancel">Cancel a pending shut down</button>
+    </div>
+    <div class="poff" id="poff" hidden>Power controls are turned off on this PC. Turn them on in the agent's settings menu: press <code>S</code> when it starts, then option <code>2</code>.</div>
+    <div class="poff" id="pOffline" hidden>This PC is offline.</div>
+    <div class="pcpop-foot">
+      <button class="btn danger" id="quitAgent" type="button">Terminate app</button>
+      <button class="btn" id="popManage" type="button">Manage PCs</button>
+    </div>
+  </div>
 </div>
 
 <div id="toasts" aria-live="polite"></div>

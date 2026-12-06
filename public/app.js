@@ -5,7 +5,7 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
-  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", split: 50 };
+  const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", split: 50, songAlert: "popup" };
   let cfg = { ...defaults };
   try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch { }
   const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch { } };
@@ -229,9 +229,10 @@
         media.set(m.pc, { ...m, at: performance.now() });
         if (m.pc === current) {
           renderMedia();
-          if (hadPrev && trackKey && prevKey !== trackKey) {
+          if (hadPrev && trackKey && prevKey !== trackKey && cfg.songAlert !== "off") {
             highlightNewTrack();
-            showTrackPopup(np);
+            if (cfg.songAlert === "switch") peekView("media");
+            else showTrackPopup(np);
           }
         }
         break;
@@ -284,7 +285,7 @@
       return r;
     }));
   }
-  $("curPc").onclick = () => goTo("settings");
+  $("curPc").onclick = () => { $("pcPop").hidden ? openPcPop() : closePcPop(); };
 
   // generic two-tap confirm for text buttons
   function armTap(b, fn) {
@@ -647,13 +648,30 @@
       }
     }
 
-    // ---------- power ----------
+    // ---------- PC quick-actions popup & power ----------
+    function openPcPop() {
+      renderPower();
+      $("pcPop").hidden = false;
+    }
+    function closePcPop() {
+      $("pcPop").hidden = true;
+    }
+    $("pcPop").onclick = (e) => { if (e.target === $("pcPop")) closePcPop(); };
+    $("popClose").onclick = closePcPop;
+    $("popManage").onclick = () => { closePcPop(); goTo("settings"); };
+    $("quitAgent").onclick = () => armTap($("quitAgent"), () => { if (cmd("quit")) closePcPop(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("pcPop").hidden) closePcPop(); });
+
     function renderPower() {
-      const p = cur();
-      $("powerWrap").hidden = !(p && p.online);
-      if (!p || !p.online) return;
-      const allowed = !!(p.info && p.info.power);
-      $("pgrid").hidden = !allowed; $("poff").hidden = allowed;
+      const p = cur(), info = (p && p.info) || {}, online = !!(p && p.online);
+      $("popPcName").textContent = current || "No PC";
+      $("popPcDot").classList.toggle("on", online);
+      $("popPcSub").textContent = !p ? "No PC connected" : [online ? "online" : "offline", info.ip, info.os].filter(Boolean).join(" · ");
+      const allowed = !!(info.power);
+      $("pOffline").hidden = online;
+      $("pgrid").hidden = !online || !allowed;
+      $("poff").hidden = !online || allowed;
+      $("quitAgent").disabled = !online;
       tickPower();
     }
     function tickPower() {
@@ -663,7 +681,10 @@
       if (pend) $("pendTxt").textContent = left > 0 ? `${pend.kind === "restart" ? "Restarting" : "Shutting down"} in ${left} s` : (pend.kind === "restart" ? "Restarting…" : "Shutting down…");
     }
     document.querySelectorAll("[data-power]").forEach((b) => b.onclick = () => {
-      const go = () => cmd("power", { action: b.dataset.power });
+      const act = b.dataset.power;
+      const go = () => {
+        if (cmd("power", { action: act }) && (act === "lock" || act === "sleep")) closePcPop();
+      };
       if (b.dataset.confirm) armTap(b, go); else go();
     });
 
@@ -776,8 +797,8 @@
       return homeSec === $("alertsWrap") || (sideways.matches && homeSec === $("duo"));
     }
     function peekView(kind) {
-      if (!cfg.flash) return;
-      if (kind === "notif" && page === "notifs") return;
+      if (kind === "notif" && (!cfg.flash || page === "notifs")) return;
+      if (kind === "media" && cfg.songAlert !== "switch") return;
       const target = sideways.matches ? $("duo") : (kind === "media" ? $("mediaWrap") : $("alertsWrap"));
       if (!target || target.hidden) return;
       if (!peekTimer) returnTo = { page, sec: page === "home" ? homeSec : null };
