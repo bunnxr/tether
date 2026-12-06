@@ -43,10 +43,10 @@
           <div class="dcstack" id="dcDockUsers" role="button" tabindex="0" title="Open Discord controls" aria-label="Voice channel users — tap to open Discord"></div>
           <div class="dcbtns">
             <button class="dcbtn" id="dcQuickMute" type="button" aria-pressed="false" aria-label="Toggle Discord mute" title="Mute">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="dcQMuteX" d="M4 4l16 16" hidden/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="dcQMuteX" d="M4 4l16 16" hidden/></svg>
             </button>
             <button class="dcbtn" id="dcQuickDeaf" type="button" aria-pressed="false" aria-label="Toggle Discord deafen" title="Deafen">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/><path id="dcQDeafX" d="M4 4l16 16" hidden/></svg>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/><path id="dcQDeafX" d="M4 4l16 16" hidden/></svg>
             </button>
           </div>
         </div>
@@ -62,7 +62,7 @@
         <div class="sr ram" id="srRam"><span class="sk">RAM</span><span class="sv"><b id="ram">–</b><small>%</small></span><canvas class="ss" id="ramChart"></canvas><span class="sx" id="ramS"></span></div>
         <div class="sr gpu" id="srGpu" hidden><span class="sk">GPU</span><span class="sv"><b id="gpu">–</b><small>%</small></span><canvas class="ss" id="gpuChart"></canvas><span class="sx" id="gpuSub"></span></div>
         <div class="sr net" id="srNet"><span class="sk">NET</span><span class="sv"><i class="arr dn">↓</i><b id="netDown">–</b></span><canvas class="ss" id="netChart"></canvas><span class="sx"><i class="arr upa">↑</i><span id="netUp">–</span></span></div>
-        <div class="sr net ipr" id="srIp" hidden><span class="sk">IP</span><button class="ipv" type="button" id="ip" title="Local IP address, tap to copy"></button></div>
+        <div class="sr net ipr" id="srIp" hidden><span class="sk">IP</span><button class="ipv" type="button" id="ip" title="Local IP address, tap to copy"></button><span class="sx" id="ping" title="Latency to 1.1.1.1"></span></div>
         <div id="diskList" class="dlines"></div>
       </div>
     </section>

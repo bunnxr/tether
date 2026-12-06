@@ -55,6 +55,7 @@ export class Hub extends DurableObject {
         case "stats":
           this.broadcast({
             type: "stats", pc, cpu: msg.cpu, ram: msg.ram, uptime: msg.uptime, procs: msg.procs,
+            ping: msg.ping == null ? null : num(msg.ping),
             net: msg.net && { down: num(msg.net.down), up: num(msg.net.up) },
             gpu: msg.gpu && { name: str(msg.gpu.name, 80), load: num(msg.gpu.load), temp: num(msg.gpu.temp), memUsed: num(msg.gpu.memUsed), memTotal: num(msg.gpu.memTotal) },
             disks: (Array.isArray(msg.disks) ? msg.disks : msg.disks ? [msg.disks] : []).slice(0, 26).map((d) => ({ name: str(d && d.name, 8), label: str(d && d.label, 40), used: num(d && d.used), total: num(d && d.total) })),

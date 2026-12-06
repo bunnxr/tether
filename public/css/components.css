@@ -109,7 +109,7 @@
 }
 
 .ipr {
-  grid-template-columns: 40px minmax(0, 1fr)
+  grid-template-columns: 40px minmax(0, 1fr) 104px
 }
 
 .ipv {
@@ -488,9 +488,9 @@ input[type=range]::-moz-range-thumb {
 
 .dcvoice {
   display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   max-width: 100%
 }
 
@@ -500,7 +500,7 @@ input[type=range]::-moz-range-thumb {
   align-items: center;
   max-width: 100%;
   overflow-x: auto;
-  padding: 3px 4px 3px 2px;
+  padding: 4px 4px 4px 2px;
   cursor: pointer;
   min-width: 0
 }
@@ -513,13 +513,13 @@ input[type=range]::-moz-range-thumb {
 }
 
 .dcu + .dcu {
-  margin-left: -9px
+  margin-left: -10px
 }
 
 .dcu .dcav {
-  width: 34px;
-  height: 34px;
-  font-size: 13px;
+  width: 42px;
+  height: 42px;
+  font-size: 15px;
   box-shadow: 0 0 0 2.5px var(--bg);
   transition: box-shadow .15s
 }
@@ -536,8 +536,8 @@ input[type=range]::-moz-range-thumb {
   position: absolute;
   left: 0;
   bottom: -1px;
-  width: 10px;
-  height: 10px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: var(--bad);
   border: 2px solid var(--bg)
@@ -558,10 +558,10 @@ input[type=range]::-moz-range-thumb {
 .dcbtn {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 42px;
+  width: 52px;
+  height: 46px;
   border: 1px solid var(--border);
-  border-radius: 13px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--mute);
   transition: color .18s, background .18s, border-color .18s, transform .1s
@@ -1293,15 +1293,16 @@ input::placeholder {
 #toasts {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
-  left: var(--padL, max(14px, env(safe-area-inset-left)));
+  left: 50%;
   right: auto;
   bottom: auto;
+  transform: translateX(-50%);
   z-index: 80;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: flex-start;
-  width: min(340px, calc(100vw - 24px));
+  align-items: center;
+  width: min(360px, calc(100vw - 24px));
   pointer-events: none
 }
 
@@ -1321,7 +1322,7 @@ input::placeholder {
   font: 500 14px/1.4 var(--sans);
   overflow-wrap: anywhere;
   opacity: 0;
-  transform: translateX(-18px) translateY(-6px) scale(.97);
+  transform: translateY(-14px) scale(.97);
   transition: opacity .3s, transform .35s var(--ease)
 }
 

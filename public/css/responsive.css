@@ -489,7 +489,7 @@ body {
   }
 
   .ipr {
-    grid-template-columns: 48px minmax(0, 1fr)
+    grid-template-columns: 48px minmax(0, 1fr) 114px
   }
 
   h2 {
@@ -738,8 +738,8 @@ body {
   }
 
   .clockslot .dcbtn {
-    width: clamp(44px, 12vh, 54px);
-    height: clamp(38px, 10vh, 46px)
+    width: clamp(48px, 13vh, 58px);
+    height: clamp(44px, 11.5vh, 52px)
   }
 
   .clockslot .clock {
@@ -1015,7 +1015,7 @@ body {
   }
 
   .clockslot .ipr {
-    grid-template-columns: clamp(36px, 4.6vw, 48px) minmax(0, 1fr)
+    grid-template-columns: clamp(36px, 4.6vw, 48px) minmax(0, 1fr) clamp(68px, 9.2vw, 106px)
   }
 
   /* Now playing */
@@ -1193,7 +1193,7 @@ body {
   }
 
   .ipr {
-    grid-template-columns: clamp(44px, 12.5vw, 58px) minmax(0, 1fr)
+    grid-template-columns: clamp(44px, 12.5vw, 58px) minmax(0, 1fr) clamp(92px, 28vw, 140px)
   }
 
   .sk {

@@ -57,6 +57,224 @@ $Dir = Join-Path $env:LOCALAPPDATA "Tether"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 $LogFile    = Join-Path $Dir "agent.log"
 $ConfigFile = Join-Path $Dir "config.json"
+$IcoFile    = Join-Path $Dir "tether.ico"
+$ShellTitle = "tether by bunnxr"
+
+# ---------------- terminal title, window/taskbar icon & in-terminal favicon ----------------
+$script:ShellReady = $false
+$script:ShellVt    = $false
+try {
+    Add-Type -AssemblyName System.Drawing
+    if (-not ("TetherV2.ShellIcon" -as [type])) {
+        Add-Type -Language CSharp -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace TetherV2 {
+    public static class ShellIcon {
+        [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+        [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int nStdHandle);
+        [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
+        [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
+        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll")] static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 pe);
+        [DllImport("kernel32.dll")] static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 pe);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct PROCESSENTRY32 {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        static IntPtr _hSmall = IntPtr.Zero, _hBig = IntPtr.Zero;
+
+        public static bool EnableVt() {
+            try {
+                IntPtr h = GetStdHandle(-11);
+                uint m;
+                if (h == IntPtr.Zero || !GetConsoleMode(h, out m)) return false;
+                return SetConsoleMode(h, m | 0x0004u);
+            } catch { return false; }
+        }
+
+        public static Bitmap RenderFavicon(int size) {
+            var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp)) {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(255, 5, 6, 9));
+                float s = size / 35f;
+                float ox = -2.5f, oy = -2.0f;
+                Func<float, float, PointF> P = (x, y) => new PointF((x + ox) * s, (y + oy) * s);
+                using (var pen = new Pen(Color.FromArgb(255, 129, 145, 221), Math.Max(1.35f, 3.4f * s))) {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+                    using (var p1 = new GraphicsPath()) {
+                        p1.AddBezier(P(15, 24), P(9, 14), P(11, 3), P(16, 4));
+                        p1.AddBezier(P(16, 4), P(20, 5), P(19, 15), P(19, 24));
+                        g.DrawPath(pen, p1);
+                    }
+                    using (var p2 = new GraphicsPath()) {
+                        p2.AddBezier(P(25, 24), P(31, 14), P(29, 3), P(24, 4));
+                        p2.AddBezier(P(24, 4), P(20, 5), P(21, 15), P(21, 24));
+                        g.DrawPath(pen, p2);
+                    }
+                    float x = (9f + ox) * s, y = (24f + oy) * s, w = 22f * s, d = 11f * s;
+                    using (var r = new GraphicsPath()) {
+                        r.AddArc(x, y, d, d, 90, 180);
+                        r.AddArc(x + w - d, y, d, d, 270, 180);
+                        r.CloseFigure();
+                        g.DrawPath(pen, r);
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        public static void SaveIco(string path, int size) {
+            using (var bmp = RenderFavicon(size))
+            using (var ms = new MemoryStream()) {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                byte[] png = ms.ToArray();
+                using (var fs = File.Create(path))
+                using (var bw = new BinaryWriter(fs)) {
+                    bw.Write((ushort)0); bw.Write((ushort)1); bw.Write((ushort)1);
+                    bw.Write((byte)(size >= 256 ? 0 : size));
+                    bw.Write((byte)(size >= 256 ? 0 : size));
+                    bw.Write((byte)0); bw.Write((byte)0);
+                    bw.Write((ushort)1); bw.Write((ushort)32);
+                    bw.Write((uint)png.Length);
+                    bw.Write((uint)22);
+                    bw.Write(png);
+                }
+            }
+        }
+
+        static List<IntPtr> TargetWindows(bool findWt) {
+            var targets = new List<IntPtr>();
+            IntPtr cw = GetConsoleWindow();
+            if (cw != IntPtr.Zero) targets.Add(cw);
+            if (!findWt) return targets;
+            try {
+                var parents = new Dictionary<uint, uint>();
+                var names = new Dictionary<uint, string>();
+                IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+                if (snap != IntPtr.Zero && snap != new IntPtr(-1)) {
+                    try {
+                        var pe = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32)) };
+                        if (Process32First(snap, ref pe)) {
+                            do {
+                                parents[pe.th32ProcessID] = pe.th32ParentProcessID;
+                                names[pe.th32ProcessID] = pe.szExeFile ?? "";
+                            } while (Process32Next(snap, ref pe));
+                        }
+                    } finally { CloseHandle(snap); }
+                }
+                uint cur = (uint)Process.GetCurrentProcess().Id, wtPid = 0;
+                for (int i = 0; i < 8 && parents.ContainsKey(cur); i++) {
+                    uint p = parents[cur];
+                    string nm;
+                    if (names.TryGetValue(p, out nm) && nm.Equals("WindowsTerminal.exe", StringComparison.OrdinalIgnoreCase)) { wtPid = p; break; }
+                    cur = p;
+                }
+                if (wtPid != 0) {
+                    EnumWindows((h, l) => {
+                        uint pid; GetWindowThreadProcessId(h, out pid);
+                        if (pid == wtPid) {
+                            var sb = new StringBuilder(64);
+                            GetClassName(h, sb, 64);
+                            if (sb.ToString() == "CASCADIA_HOSTING_WINDOW_CLASS") targets.Add(h);
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                }
+            } catch {}
+            return targets;
+        }
+
+        public static void ApplyIcon(bool findWt) {
+            try {
+                if (_hSmall == IntPtr.Zero) _hSmall = RenderFavicon(16).GetHicon();
+                if (_hBig == IntPtr.Zero) _hBig = RenderFavicon(48).GetHicon();
+                foreach (var h in TargetWindows(findWt)) {
+                    SendMessage(h, 0x0080, IntPtr.Zero, _hSmall);
+                    SendMessage(h, 0x0080, new IntPtr(1), _hBig);
+                }
+            } catch {}
+        }
+
+        public static string[] AnsiLines(int size) {
+            var lines = new string[size / 2];
+            using (var bmp = RenderFavicon(size)) {
+                for (int y = 0; y < size - 1; y += 2) {
+                    var sb = new StringBuilder();
+                    for (int x = 0; x < size; x++) {
+                        Color t = bmp.GetPixel(x, y), b = bmp.GetPixel(x, y + 1);
+                        sb.AppendFormat("\x1b[38;2;{0};{1};{2};48;2;{3};{4};{5}m\u2580", t.R, t.G, t.B, b.R, b.G, b.B);
+                    }
+                    sb.Append("\x1b[0m");
+                    lines[y / 2] = sb.ToString();
+                }
+            }
+            return lines;
+        }
+    }
+}
+"@
+    }
+    if (-not (Test-Path $IcoFile)) { [TetherV2.ShellIcon]::SaveIco($IcoFile, 48) }
+    $script:ShellVt = [TetherV2.ShellIcon]::EnableVt() -or [bool]$env:WT_SESSION
+    $script:ShellReady = $true
+} catch {}
+
+function Set-ShellIdentity([bool]$force = $false) {
+    try {
+        if ($force -or $Host.UI.RawUI.WindowTitle -cne $ShellTitle) {
+            $Host.UI.RawUI.WindowTitle = $ShellTitle
+            if ($script:ShellVt) { [Console]::Write("$([char]27)]0;$ShellTitle$([char]7)") }
+        }
+    } catch {}
+    if ($script:ShellReady) { [TetherV2.ShellIcon]::ApplyIcon([bool]$env:WT_SESSION) }
+}
+function Show-Banner {
+    Write-Host ""
+    if ($script:ShellReady -and $script:ShellVt) {
+        $rows = [TetherV2.ShellIcon]::AnsiLines(12)
+        $meta = @(
+            "",
+            "  \x1b[1;38;2;232;235;244mtether\x1b[0;38;2;139;147;167m by bunnxr\x1b[0m",
+            "  \x1b[38;2;129;145;221m$PcName\x1b[0;38;2;77;84;112m  $env:USERNAME\x1b[0m",
+            "",
+            "",
+            ""
+        )
+        for ($i = 0; $i -lt $rows.Count; $i++) {
+            $right = $meta[$i] -replace '\\x1b', "$([char]27)"
+            Write-Host ("  " + $rows[$i] + $right)
+        }
+        Write-Host ""
+    } else {
+        Write-Host "  $ShellTitle" -ForegroundColor Cyan
+        Write-Host ""
+    }
+}
+Set-ShellIdentity $true
 
 $PcName = ($PcName -replace '[^A-Za-z0-9._-]', '-')
 if ($PcName.Length -gt 40) { $PcName = $PcName.Substring(0, 40) }
@@ -142,7 +360,7 @@ if ($Power) {
     $Config.powerOff = ($Power -eq "off")
 }
 
-Write-Host ""
+Show-Banner
 if ($Config.email -notmatch $EmailRe) {
     Write-Host "  Welcome to Tether." -ForegroundColor Cyan
     Write-Host ""
@@ -153,6 +371,7 @@ if ($Config.email -notmatch $EmailRe) {
     Write-Host ("  Tether agent for {0}   power {1}   clipboard {2}   discord {3}" -f $Config.email, (OnOff (-not $Config.powerOff)), (OnOff (-not $Config.clipOff)), (OnOff (-not $Config.discordOff))) -ForegroundColor Cyan
     if (Wait-SettingsKey 5) { Show-Settings }
 }
+Set-ShellIdentity $true
 Save-Config
 $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
@@ -540,7 +759,35 @@ function Get-Hello {
 $script:CpuPrev = @{}
 $script:LastSample = $null
 $script:NetPrev = $null
+$script:Pinger = $null
+try { $script:Pinger = New-Object System.Net.NetworkInformation.Ping } catch {}
+$script:PingTask = $null
+$script:LastPing = $null
 $NCpu = [Environment]::ProcessorCount
+
+function Get-PingMs {
+    if (-not $script:Pinger) { return $null }
+    try {
+        if (-not $script:PingTask) {
+            $script:PingTask = $script:Pinger.SendPingAsync("1.1.1.1", 800)
+            [void]$script:PingTask.Wait(150)
+        }
+        if ($script:PingTask.IsCompleted) {
+            try {
+                if ($script:PingTask.Status -eq [Threading.Tasks.TaskStatus]::RanToCompletion) {
+                    $r = $script:PingTask.Result
+                    $script:LastPing = if ($r.Status -eq "Success") { [int]$r.RoundtripTime } else { -1 }
+                } else {
+                    $script:LastPing = -1
+                }
+            } catch {
+                $script:LastPing = -1
+            }
+            $script:PingTask = $script:Pinger.SendPingAsync("1.1.1.1", 800)
+        }
+    } catch {}
+    return $script:LastPing
+}
 
 function Get-NetBytes {
     $rx = [long]0; $tx = [long]0
@@ -619,6 +866,7 @@ function Get-Stats {
         ram    = [pscustomobject]@{ percent = [math]::Round($usedGB / $totalGB * 100, 1); used = [math]::Round($usedGB, 2); total = [math]::Round($totalGB, 2) }
         uptime = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds
         net    = $net
+        ping   = Get-PingMs
         gpu    = Get-Gpu
         disks  = $disks
         procs  = @($procs)
@@ -1228,6 +1476,7 @@ function Get-WpnStamp {
 }
 
 function Start-Session($ws) {
+    Set-ShellIdentity $true
     Send-Json $ws (Get-Hello)
     $buf = New-Object byte[] 65536
     $seg = [ArraySegment[byte]]::new($buf)
@@ -1237,6 +1486,7 @@ function Start-Session($ws) {
     $nextNotif = [DateTime]::MinValue
     $lastWpnStamp = ""
     $nextClip  = [DateTime]::MinValue
+    $nextTitle = (Get-Date).AddSeconds(4)
     $nextPing  = (Get-Date).AddSeconds(30)
     $script:MediaDue = [DateTime]::MinValue; $script:MediaForce = $true
     $lastMediaKey = ""; $lastMediaSent = [DateTime]::MinValue
@@ -1296,6 +1546,10 @@ function Start-Session($ws) {
             }
         }
         Step-Discord $ws
+        if ($now -ge $nextTitle) {
+            Set-ShellIdentity $false
+            $nextTitle = $now.AddSeconds(4)
+        }
         if ($now -ge $nextPing) {
             Send-Json $ws "ping"
             $nextPing = $now.AddSeconds(30)

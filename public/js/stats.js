@@ -50,6 +50,9 @@ export function renderStats() {
   const ip = p && p.online && p.info && p.info.ip ? p.info.ip : "";
   $("srIp").hidden = !ip;
   $("ip").textContent = ip;
+  const ping = s && s.ping != null ? s.ping : null;
+  $("ping").textContent = ping == null ? "" : (ping < 0 ? "timeout" : `${Math.round(ping)} ms`);
+  $("ping").classList.toggle("hotc", ping != null && (ping < 0 || ping >= 150));
 
   const disks = (s && s.disks) || [];
   $("diskList").replaceChildren(...disks.map((d) => {
