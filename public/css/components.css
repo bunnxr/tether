@@ -458,6 +458,231 @@ input[type=range]::-moz-range-thumb {
   border-radius: 16px
 }
 
+/* ---------- discord ---------- */
+.discord {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px
+}
+
+.dchead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0
+}
+
+.dcmeta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px
+}
+
+.dcmeta b {
+  font: 600 15px/1.25 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.dcmeta small {
+  font: 400 12px/1.25 var(--sans);
+  color: var(--mute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.dcctls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap
+}
+
+.dcctls .btn {
+  flex: 1;
+  min-height: 42px;
+  padding: 0 12px;
+  font-size: 13.5px
+}
+
+.dcctls .btn.dcgear {
+  flex: 0 0 auto
+}
+
+.dcctls .btn[aria-pressed=true] {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  color: var(--bad)
+}
+
+.dcctls .btn[aria-pressed=true] .i {
+  color: var(--bad)
+}
+
+.dcctls .dcgear[aria-expanded=true] {
+  background: var(--acc-soft);
+  border-color: color-mix(in srgb, var(--acc-text) 40%, transparent);
+  color: var(--acc-text)
+}
+
+.dcmems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 2px
+}
+
+.dcmem {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 10px 5px 6px;
+  border-radius: 99px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  transition: border-color .15s, box-shadow .15s, background .15s
+}
+
+.dcmem.speaking {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface2));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 22%, transparent)
+}
+
+.dcav {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  font: 600 11px var(--sans)
+}
+
+.dcav img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block
+}
+
+.dcname {
+  font: 500 13px/1.2 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px
+}
+
+.dcflags {
+  display: inline-flex;
+  gap: 3px
+}
+
+.dctag {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad);
+  font: 600 10px/1 var(--mono)
+}
+
+.dctag.srv {
+  background: var(--bad);
+  color: #fff
+}
+
+.dcset {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hair)
+}
+
+.dcslider {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  font: 500 12.5px var(--sans);
+  color: var(--mute)
+}
+
+.dcslider b {
+  text-align: right;
+  font: 500 12px var(--mono);
+  color: var(--ink);
+  font-feature-settings: "tnum" 1
+}
+
+.dcrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font: 500 13px var(--sans);
+  color: var(--mute)
+}
+
+.dctoggles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px
+}
+
+.dctoggles .btn {
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 12px
+}
+
+.dctoggles .btn[aria-pressed=true] {
+  background: var(--acc-soft);
+  border-color: color-mix(in srgb, var(--acc-text) 42%, transparent);
+  color: var(--acc-text)
+}
+
+.dcdevs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px
+}
+
+.dcdevs label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font: 500 11px var(--mono);
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: .04em
+}
+
+.dcdevs select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--ink);
+  font: 500 12.5px var(--sans)
+}
+
 /* ---------- power ---------- */
 .power {
   padding: 14px

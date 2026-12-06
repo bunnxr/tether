@@ -30,6 +30,7 @@ export const hist = new Map();      // pc -> { cpu, ram, gpu, down, up }
 export const media = new Map();     // pc -> { np, vol, mute, mic, at }
 export const clips = new Map();     // pc -> { text, at }
 export const power = new Map();     // pc -> pending { kind, at } | null
+export const discords = new Map();  // pc -> { connected, authed, status, channel, members, voice }
 export const lastTrack = new Map(); // pc -> last seen track key for detecting song changes
 
 export const state = {

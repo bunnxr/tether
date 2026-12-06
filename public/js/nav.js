@@ -99,13 +99,13 @@ export function paintSeg(seg, value) {
 }
 
 const segValue = (seg) => {
-  if (!seg.dataset.key) return state.sortBy;
+  if (seg.id === "sortSeg") return state.sortBy;
   const v = cfg[seg.dataset.key];
   return typeof v === "boolean" ? (v ? "1" : "0") : String(v);
 };
 
 export function paintAllSegs() {
-  document.querySelectorAll(".seg").forEach((s) => paintSeg(s, segValue(s)));
+  document.querySelectorAll(".seg[data-key], #sortSeg").forEach((s) => paintSeg(s, segValue(s)));
 }
 
 export function initNav() {
@@ -169,7 +169,7 @@ export function initNav() {
   addEventListener("resize", onResize);
   addEventListener("orientationchange", () => setTimeout(relayout, 300));
 
-  document.querySelectorAll(".seg").forEach((seg) => {
+  document.querySelectorAll(".seg[data-key], #sortSeg").forEach((seg) => {
     seg.addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       const key = seg.dataset.key;

@@ -27,5 +27,7 @@ new_sqlite_classes = ["Hub"]
 # Variables live in the dashboard only (Settings → Variables and Secrets):
 #   ACCESS_TEAM_DOMAIN  e.g. "bunnxr.cloudflareaccess.com"
 #   ACCESS_AUD          Access app → Overview → "Application Audience (AUD) Tag"
-#   <NAME>_TOKEN        one per person, value = the email they log in with,
-#                       e.g. BUNNXR_TOKEN = "ibunnxr@gmail.com"
+#   <NAME>_TOKEN           one per person, value = the email they log in with,
+#                          e.g. BUNNXR_TOKEN = "ibunnxr@gmail.com"
+#   DISCORD_CLIENT_ID      (optional) Discord Developer Portal OAuth2 Client ID
+#   DISCORD_CLIENT_SECRET  (optional, Secret) Discord Developer Portal OAuth2 Client Secret

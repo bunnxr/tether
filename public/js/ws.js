@@ -1,9 +1,10 @@
 // WebSocket connection, reconnect backoff, and incoming Hub message router
-import { $, cfg, clamp, HIST, pcs, hist, media, clips, power, lastTrack, histFor, state, setSender, toast } from "./state.js";
+import { $, cfg, clamp, HIST, pcs, hist, media, clips, power, discords, lastTrack, histFor, state, setSender, toast } from "./state.js";
 import { renderStats } from "./stats.js";
 import { renderMedia, highlightNewTrack, showTrackPopup } from "./media.js";
 import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView, highlightNotif } from "./alerts.js";
 import { renderActions, renderPower, renderClip, renderProcs } from "./actions.js";
+import { renderDiscord } from "./discord.js";
 import { renderPcs, renderBlocked } from "./pcs.js";
 
 let ws, retry = 0, pingT, fails = 0;
@@ -12,6 +13,7 @@ export function renderAll() {
   renderStats();
   renderMedia();
   renderActions();
+  renderDiscord();
   renderPower();
   renderClip();
   renderProcs();
@@ -41,7 +43,7 @@ function handle(m) {
       break;
     case "pc-removed":
       state.blocked = new Set(m.blocked || []);
-      pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc);
+      pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc); discords.delete(m.pc);
       if (state.current === m.pc) state.current = "";
       renderPcs(); renderAll(); renderBlocked();
       toast("Removed " + m.pc, "ok");
@@ -54,7 +56,7 @@ function handle(m) {
       if (state.blocked.has(m.pc)) break;
       const p = pcs.get(m.pc) || {};
       p.online = m.online; if (m.info) p.info = m.info;
-      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); }
+      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); }
       pcs.set(m.pc, p);
       renderPcs(); renderAll();
       break;
@@ -98,6 +100,11 @@ function handle(m) {
     case "power":
       power.set(m.pc, m.pending);
       if (m.pc === state.current) renderPower();
+      break;
+    case "discord":
+      if (state.blocked.has(m.pc)) break;
+      discords.set(m.pc, m);
+      if (m.pc === state.current) renderDiscord();
       break;
     case "notif":
       state.notifs.push(m.n); if (state.notifs.length > 50) state.notifs.shift();

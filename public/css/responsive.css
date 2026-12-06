@@ -813,10 +813,15 @@ body {
   }
 
   #actions,
+  #discordWrap>.card,
   #mediaWrap>.card,
   #clipWrap>.card {
     flex: 1;
     min-height: 0
+  }
+
+  .discord {
+    overflow-y: auto
   }
 
   .acts {
@@ -903,8 +908,12 @@ body {
     order: 2
   }
 
-  #clipWrap {
+  #discordWrap {
     order: 3
+  }
+
+  #clipWrap {
+    order: 4
   }
 }
 

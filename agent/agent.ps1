@@ -71,13 +71,14 @@ function NowMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 # ---------------- agent settings: owner email, power controls, clipboard sync ----------------
 # Saved in config.json. Only "off" choices are stored (powerOff / clipOff), so new features default on;
 # older versions wrote "power", which is ignored.
-$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false }
+$Config = [pscustomobject]@{ email = ""; powerOff = $false; clipOff = $false; discordOff = $false }
 if (Test-Path $ConfigFile) {
     try {
         $c = Get-Content $ConfigFile -Raw | ConvertFrom-Json
         if ($c.email) { $Config.email = [string]$c.email }
         if ($c.powerOff) { $Config.powerOff = $true }
         if ($c.clipOff) { $Config.clipOff = $true }
+        if ($c.discordOff) { $Config.discordOff = $true }
     } catch {}
 }
 $EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
@@ -101,14 +102,16 @@ function Show-Settings {
         Write-Host ("  1) Email            " + $Config.email)
         Write-Host ("  2) Power controls   " + (OnOff (-not $Config.powerOff)).PadRight(5) + "lock / sleep / restart / shut down from the panel")
         Write-Host ("  3) Clipboard sync   " + (OnOff (-not $Config.clipOff)).PadRight(5) + "share this PC's clipboard text with the panel")
-        Write-Host  "  4) Start the agent"
-        $choice = (Read-Host "  Choose 1-4 (Enter = start)").Trim()
+        Write-Host ("  4) Discord voice    " + (OnOff (-not $Config.discordOff)).PadRight(5) + "view voice channel and control Discord mic")
+        Write-Host  "  5) Start the agent"
+        $choice = (Read-Host "  Choose 1-5 (Enter = start)").Trim()
         switch ($choice) {
             "1" { Write-Host ""; $Config.email = Read-Email; Save-Config }
             "2" { $Config.powerOff = -not $Config.powerOff; Save-Config }
             "3" { $Config.clipOff = -not $Config.clipOff; Save-Config }
-            { $_ -in @("", "4") } { Write-Host ""; return }
-            default { Write-Host "  Type a number from 1 to 4." -ForegroundColor Yellow }
+            "4" { $Config.discordOff = -not $Config.discordOff; Save-Config }
+            { $_ -in @("", "5") } { Write-Host ""; return }
+            default { Write-Host "  Type a number from 1 to 5." -ForegroundColor Yellow }
         }
     }
 }
@@ -147,13 +150,14 @@ if ($Config.email -notmatch $EmailRe) {
     Save-Config
     Show-Settings
 } else {
-    Write-Host ("  Tether agent for {0}   power {1}   clipboard {2}" -f $Config.email, (OnOff (-not $Config.powerOff)), (OnOff (-not $Config.clipOff))) -ForegroundColor Cyan
+    Write-Host ("  Tether agent for {0}   power {1}   clipboard {2}   discord {3}" -f $Config.email, (OnOff (-not $Config.powerOff)), (OnOff (-not $Config.clipOff)), (OnOff (-not $Config.discordOff))) -ForegroundColor Cyan
     if (Wait-SettingsKey 5) { Show-Settings }
 }
 Save-Config
 $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
 $ClipboardSync = -not $Config.clipOff
+$DiscordEnabled = -not $Config.discordOff
 
 # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework)
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
@@ -263,6 +267,83 @@ namespace TetherV2 {
     $NativeReady = $true
 } catch {
     Log "Volume / media keys unavailable: $($_.Exception.Message)"
+}
+
+# ---------------- Discord local IPC named pipe helper ----------------
+$DcPipeReady = $false
+try {
+    if (-not ("TetherV2.DiscordPipe" -as [type])) {
+        Add-Type -Language CSharp -TypeDefinition @"
+using System;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace TetherV2 {
+    public class DcFrame { public int Op; public string Json; }
+    public class DiscordPipe {
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        static extern bool WaitNamedPipe(string name, int timeout);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool PeekNamedPipe(IntPtr hPipe, IntPtr buf, uint size, IntPtr read, out uint avail, IntPtr left);
+        NamedPipeClientStream _pipe;
+        public bool IsOpen { get { return _pipe != null && _pipe.IsConnected; } }
+        public bool Open() {
+            Close();
+            for (int i = 0; i < 10; i++) {
+                string name = "discord-ipc-" + i;
+                if (!WaitNamedPipe(@"\\.\pipe\" + name, 20)) continue;
+                try {
+                    var p = new NamedPipeClientStream(".", name, PipeDirection.InOut);
+                    p.Connect(150);
+                    _pipe = p;
+                    return true;
+                } catch {}
+            }
+            return false;
+        }
+        public void Close() {
+            if (_pipe != null) { try { _pipe.Dispose(); } catch {} _pipe = null; }
+        }
+        public void Send(int op, string json) {
+            if (!IsOpen) throw new Exception("pipe closed");
+            byte[] body = Encoding.UTF8.GetBytes(json);
+            byte[] pkt = new byte[8 + body.Length];
+            BitConverter.GetBytes(op).CopyTo(pkt, 0);
+            BitConverter.GetBytes(body.Length).CopyTo(pkt, 4);
+            Buffer.BlockCopy(body, 0, pkt, 8, body.Length);
+            _pipe.Write(pkt, 0, pkt.Length);
+            _pipe.Flush();
+        }
+        public DcFrame ReadNonBlocking() {
+            if (!IsOpen) return null;
+            uint avail = 0;
+            if (!PeekNamedPipe(_pipe.SafePipeHandle.DangerousGetHandle(), IntPtr.Zero, 0, IntPtr.Zero, out avail, IntPtr.Zero)) {
+                Close(); return null;
+            }
+            if (avail < 8) return null;
+            byte[] hdr = ReadExact(8);
+            int op = BitConverter.ToInt32(hdr, 0);
+            int len = BitConverter.ToInt32(hdr, 4);
+            if (len < 0 || len > 4 * 1024 * 1024) { Close(); return null; }
+            byte[] body = ReadExact(len);
+            return new DcFrame { Op = op, Json = Encoding.UTF8.GetString(body) };
+        }
+        byte[] ReadExact(int n) {
+            byte[] b = new byte[n]; int off = 0;
+            while (off < n) {
+                int r = _pipe.Read(b, off, n - off);
+                if (r <= 0) throw new Exception("eof");
+                off += r;
+            }
+            return b;
+        }
+    }
+}
+"@
+    }
+    $DcPipeReady = $true
+} catch {
+    Log "Discord IPC helper unavailable: $($_.Exception.Message)"
 }
 
 # ---------------- now playing (Windows media session, WinRT; Windows PowerShell 5.1 only) ----------------
@@ -450,7 +531,7 @@ function Get-Hello {
             user    = $env:USERNAME
             ip      = Get-LocalIp
             power   = $AllowPower
-            caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady) }
+            caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady); discord = ($DiscordEnabled -and $DcPipeReady -and [bool]$script:DcClientId) }
             actions = @($Actions | ForEach-Object { [pscustomobject]@{ id = $_.id; label = $_.label } })
         }
     }
@@ -677,6 +758,333 @@ function Invoke-Power([string]$action) {
     return @($false, "Unknown power action", $null)
 }
 
+# ---------------- Discord Local RPC ----------------
+$DcTokenFile = Join-Path $Dir "discord.json"
+$script:DcClientId = ""
+$script:DcPipe = $null
+if ($DcPipeReady) { $script:DcPipe = New-Object TetherV2.DiscordPipe }
+$script:DcStage = "off"
+$script:DcStatus = ""
+$script:DcChannel = $null
+$script:DcMembers = [ordered]@{}
+$script:DcVoice = $null
+$script:DcSubChanId = $null
+$script:DcGuildNames = @{}
+$script:DcDirty = $false
+$script:DcNextSend = [DateTime]::MinValue
+$script:DcNextTry = [DateTime]::MinValue
+$script:DcNonce = 0
+$script:DcTriedRefresh = $false
+
+function Get-DcToken {
+    if (-not (Test-Path $DcTokenFile)) { return $null }
+    try { return (Get-Content $DcTokenFile -Raw | ConvertFrom-Json) } catch { return $null }
+}
+function Save-DcToken($tok) {
+    try { $tok | ConvertTo-Json | Set-Content -Path $DcTokenFile -Encoding UTF8 } catch {}
+}
+function Send-DcCmd([string]$cmd, $argsObj = $null, [string]$evt = $null, [string]$nonce = $null) {
+    if (-not ($script:DcPipe -and $script:DcPipe.IsOpen)) { return }
+    $script:DcNonce++
+    if (-not $nonce) { $nonce = "t-$script:DcNonce" }
+    $obj = [ordered]@{ cmd = $cmd; nonce = $nonce }
+    if ($null -ne $argsObj) { $obj["args"] = $argsObj }
+    if ($evt) { $obj["evt"] = $evt }
+    $script:DcPipe.Send(1, ($obj | ConvertTo-Json -Depth 8 -Compress))
+}
+function Send-DcAuth {
+    $tok = Get-DcToken
+    if ($tok -and $tok.access_token) {
+        $script:DcStage = "auth"
+        $script:DcStatus = "Connecting to Discord..."
+        Send-DcCmd "AUTHENTICATE" @{ access_token = [string]$tok.access_token }
+    } else {
+        $script:DcStage = "authorize"
+        $script:DcStatus = "Click Authorize in Discord"
+        Send-DcCmd "AUTHORIZE" @{ client_id = $script:DcClientId; scopes = @("rpc", "rpc.voice.read", "rpc.voice.write") }
+    }
+    $script:DcDirty = $true
+}
+function Reset-DcState([string]$status = "") {
+    if ($script:DcPipe) { $script:DcPipe.Close() }
+    $script:DcStage = "off"
+    $script:DcStatus = $status
+    $script:DcChannel = $null
+    $script:DcMembers.Clear()
+    $script:DcVoice = $null
+    $script:DcSubChanId = $null
+    $script:DcTriedRefresh = $false
+    $script:DcDirty = $true
+}
+function Convert-DcMember($vs, [bool]$speaking = $false) {
+    $u = $vs.user
+    if (-not $u) { return $null }
+    $id = [string]$u.id
+    $name = if ($vs.nick) { [string]$vs.nick } elseif ($u.global_name) { [string]$u.global_name } else { [string]$u.username }
+    $av = if ($u.avatar) { "https://cdn.discordapp.com/avatars/$id/$($u.avatar).png?size=64" } else { "" }
+    $v = $vs.voice_state
+    [pscustomobject]@{
+        id       = $id
+        name     = $name
+        avatar   = $av
+        mute     = [bool]($v -and $v.mute)
+        deaf     = [bool]($v -and $v.deaf)
+        selfMute = [bool]($v -and $v.self_mute)
+        selfDeaf = [bool]($v -and $v.self_deaf)
+        speaking = $speaking
+    }
+}
+function Update-DcChannelSub([string]$newChanId) {
+    if ($script:DcSubChanId -and $script:DcSubChanId -ne $newChanId) {
+        foreach ($ev in @("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")) {
+            Send-DcCmd "UNSUBSCRIBE" @{ channel_id = $script:DcSubChanId } $ev
+        }
+        $script:DcSubChanId = $null
+    }
+    if ($newChanId -and $script:DcSubChanId -ne $newChanId) {
+        foreach ($ev in @("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")) {
+            Send-DcCmd "SUBSCRIBE" @{ channel_id = $newChanId } $ev
+        }
+        $script:DcSubChanId = $newChanId
+    }
+}
+function Set-DcVoiceFromData($d) {
+    if (-not $d) { return }
+    $inDevs = @(); $outDevs = @()
+    if ($d.input -and $d.input.available_devices) {
+        $inDevs = @($d.input.available_devices | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; name = [string]$_.name } })
+    }
+    if ($d.output -and $d.output.available_devices) {
+        $outDevs = @($d.output.available_devices | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; name = [string]$_.name } })
+    }
+    $script:DcVoice = [pscustomobject]@{
+        mute    = [bool]$d.mute
+        deaf    = [bool]$d.deaf
+        inVol   = if ($d.input) { [math]::Round([double]$d.input.volume) } else { 100 }
+        outVol  = if ($d.output) { [math]::Round([double]$d.output.volume) } else { 100 }
+        mode    = if ($d.mode -and $d.mode.type) { [string]$d.mode.type } else { "VOICE_ACTIVITY" }
+        ns      = [bool]$d.noise_suppression
+        ec      = [bool]$d.echo_cancellation
+        agc     = [bool]$d.automatic_gain_control
+        inId    = if ($d.input -and $d.input.device_id) { [string]$d.input.device_id } else { "default" }
+        outId   = if ($d.output -and $d.output.device_id) { [string]$d.output.device_id } else { "default" }
+        inDevs  = $inDevs
+        outDevs = $outDevs
+    }
+    $script:DcDirty = $true
+}
+function Set-DcChannelFromData($d) {
+    if (-not $d -or -not $d.id) {
+        Update-DcChannelSub ""
+        $script:DcChannel = $null
+        $script:DcMembers.Clear()
+        $script:DcDirty = $true
+        return
+    }
+    $cid = [string]$d.id
+    $gid = if ($d.guild_id) { [string]$d.guild_id } else { "" }
+    $gname = if ($gid -and $script:DcGuildNames.ContainsKey($gid)) { $script:DcGuildNames[$gid] } elseif ($gid) { "Voice" } else { "Call" }
+    if ($gid -and -not $script:DcGuildNames.ContainsKey($gid)) {
+        Send-DcCmd "GET_GUILD" @{ guild_id = $gid } $null ("guild:" + $gid)
+    }
+    $script:DcChannel = [pscustomobject]@{ id = $cid; name = [string]$d.name; guild = $gname; guildId = $gid }
+    $prevSpeaking = @{}
+    foreach ($k in $script:DcMembers.Keys) { if ($script:DcMembers[$k].speaking) { $prevSpeaking[$k] = $true } }
+    $script:DcMembers.Clear()
+    if ($d.voice_states) {
+        foreach ($vs in $d.voice_states) {
+            $m = Convert-DcMember $vs ([bool]($vs.user -and $prevSpeaking.ContainsKey([string]$vs.user.id)))
+            if ($m) { $script:DcMembers[$m.id] = $m }
+        }
+    }
+    Update-DcChannelSub $cid
+    $script:DcDirty = $true
+}
+function Get-DcPayload {
+    [pscustomobject]@{
+        type      = "discord"
+        connected = ($script:DcPipe -and $script:DcPipe.IsOpen)
+        authed    = ($script:DcStage -eq "ready")
+        status    = $script:DcStatus
+        channel   = if ($script:DcChannel) { [pscustomobject]@{ id = $script:DcChannel.id; name = $script:DcChannel.name; guild = $script:DcChannel.guild } } else { $null }
+        members   = @($script:DcMembers.Values)
+        voice     = $script:DcVoice
+    }
+}
+function Handle-DcFrame($ws, $frame) {
+    if ($frame.Op -eq 2) { Reset-DcState "Discord closed connection"; return }
+    if ($frame.Op -eq 3) { try { $script:DcPipe.Send(4, $frame.Json) } catch {}; return }
+    if ($frame.Op -ne 1) { return }
+    try { $msg = $frame.Json | ConvertFrom-Json } catch { return }
+
+    if ($msg.evt -eq "READY") {
+        Send-DcAuth
+        return
+    }
+    if ($msg.evt -eq "ERROR") {
+        $errMsg = if ($msg.data -and $msg.data.message) { [string]$msg.data.message } else { "Discord RPC error" }
+        if ($msg.cmd -eq "AUTHENTICATE") {
+            $tok = Get-DcToken
+            if ($tok -and $tok.refresh_token -and -not $script:DcTriedRefresh) {
+                $script:DcTriedRefresh = $true
+                $script:DcStage = "refresh"
+                $script:DcStatus = "Refreshing Discord session..."
+                Send-Json $ws ([pscustomobject]@{ type = "discord-token"; refreshToken = [string]$tok.refresh_token })
+                $script:DcDirty = $true
+                return
+            }
+            if (Test-Path $DcTokenFile) { try { Remove-Item $DcTokenFile -Force } catch {} }
+            $script:DcStage = "authorize"
+            $script:DcStatus = "Click Authorize in Discord"
+            Send-DcCmd "AUTHORIZE" @{ client_id = $script:DcClientId; scopes = @("rpc", "rpc.voice.read", "rpc.voice.write") }
+            $script:DcDirty = $true
+            return
+        }
+        if ($msg.cmd -eq "AUTHORIZE") {
+            Log "Discord authorization failed: $errMsg"
+            Reset-DcState $errMsg
+            $script:DcNextTry = (Get-Date).AddSeconds(15)
+            return
+        }
+        Log "Discord RPC $($msg.cmd) error: $errMsg"
+        return
+    }
+
+    switch ($msg.cmd) {
+        "AUTHORIZE" {
+            if ($msg.data -and $msg.data.code) {
+                $script:DcStatus = "Finishing Discord sign-in..."
+                Send-Json $ws ([pscustomobject]@{ type = "discord-token"; code = [string]$msg.data.code; redirectUri = "http://127.0.0.1" })
+                $script:DcDirty = $true
+            }
+        }
+        "AUTHENTICATE" {
+            $script:DcStage = "ready"
+            $script:DcStatus = ""
+            Log "Discord RPC ready"
+            Send-DcCmd "SUBSCRIBE" $null "VOICE_CHANNEL_SELECT"
+            Send-DcCmd "SUBSCRIBE" $null "VOICE_SETTINGS_UPDATE"
+            Send-DcCmd "GET_SELECTED_VOICE_CHANNEL"
+            Send-DcCmd "GET_VOICE_SETTINGS"
+            $script:DcDirty = $true
+        }
+        "GET_SELECTED_VOICE_CHANNEL" { Set-DcChannelFromData $msg.data }
+        "GET_VOICE_SETTINGS"         { Set-DcVoiceFromData $msg.data }
+        "SET_VOICE_SETTINGS"         { Set-DcVoiceFromData $msg.data }
+        "GET_GUILD" {
+            if ($msg.data -and $msg.data.id -and $msg.data.name) {
+                $gid = [string]$msg.data.id
+                $script:DcGuildNames[$gid] = [string]$msg.data.name
+                if ($script:DcChannel -and $script:DcChannel.guildId -eq $gid) {
+                    $script:DcChannel.guild = [string]$msg.data.name
+                    $script:DcDirty = $true
+                }
+            }
+        }
+        "DISPATCH" {
+            switch ($msg.evt) {
+                "VOICE_CHANNEL_SELECT" { Send-DcCmd "GET_SELECTED_VOICE_CHANNEL" }
+                "VOICE_SETTINGS_UPDATE" { Set-DcVoiceFromData $msg.data }
+                "VOICE_STATE_CREATE" {
+                    $m = Convert-DcMember $msg.data $false
+                    if ($m) { $script:DcMembers[$m.id] = $m; $script:DcDirty = $true }
+                }
+                "VOICE_STATE_UPDATE" {
+                    $id = if ($msg.data -and $msg.data.user) { [string]$msg.data.user.id } else { "" }
+                    $sp = [bool]($id -and $script:DcMembers.Contains($id) -and $script:DcMembers[$id].speaking)
+                    $m = Convert-DcMember $msg.data $sp
+                    if ($m) { $script:DcMembers[$m.id] = $m; $script:DcDirty = $true }
+                }
+                "VOICE_STATE_DELETE" {
+                    $id = if ($msg.data -and $msg.data.user) { [string]$msg.data.user.id } else { "" }
+                    if ($id -and $script:DcMembers.Contains($id)) { $script:DcMembers.Remove($id); $script:DcDirty = $true }
+                }
+                "SPEAKING_START" {
+                    $id = if ($msg.data -and $msg.data.user_id) { [string]$msg.data.user_id } else { "" }
+                    if ($id -and $script:DcMembers.Contains($id) -and -not $script:DcMembers[$id].speaking) {
+                        $script:DcMembers[$id].speaking = $true; $script:DcDirty = $true
+                    }
+                }
+                "SPEAKING_STOP" {
+                    $id = if ($msg.data -and $msg.data.user_id) { [string]$msg.data.user_id } else { "" }
+                    if ($id -and $script:DcMembers.Contains($id) -and $script:DcMembers[$id].speaking) {
+                        $script:DcMembers[$id].speaking = $false; $script:DcDirty = $true
+                    }
+                }
+            }
+        }
+    }
+}
+function Step-Discord($ws) {
+    if (-not ($DiscordEnabled -and $DcPipeReady -and $script:DcClientId)) { return }
+    $now = Get-Date
+    if (-not $script:DcPipe.IsOpen) {
+        if ($script:DcStage -ne "off") { Reset-DcState "Discord isn't running" }
+        if ($now -ge $script:DcNextTry) {
+            $script:DcNextTry = $now.AddSeconds(5)
+            try {
+                if ($script:DcPipe.Open()) {
+                    $script:DcStage = "handshake"
+                    $script:DcStatus = "Connecting to Discord..."
+                    $script:DcPipe.Send(0, (@{ v = 1; client_id = $script:DcClientId } | ConvertTo-Json -Compress))
+                    $script:DcDirty = $true
+                } elseif (-not $script:DcStatus) {
+                    $script:DcStatus = "Open Discord on this PC"
+                    $script:DcDirty = $true
+                }
+            } catch {
+                Reset-DcState "Open Discord on this PC"
+            }
+        }
+    } else {
+        for ($i = 0; $i -lt 20; $i++) {
+            try {
+                $f = $script:DcPipe.ReadNonBlocking()
+            } catch {
+                Reset-DcState "Discord disconnected"
+                break
+            }
+            if (-not $f) { break }
+            Handle-DcFrame $ws $f
+        }
+    }
+    if ($script:Watching -and $script:DcDirty -and $now -ge $script:DcNextSend) {
+        Send-Json $ws (Get-DcPayload)
+        $script:DcDirty = $false
+        $script:DcNextSend = $now.AddMilliseconds(120)
+    }
+}
+function Invoke-Discord($m) {
+    if (-not ($DiscordEnabled -and $DcPipeReady -and $script:DcClientId)) { return @($false, "Discord isn't enabled on this PC") }
+    $act = [string]$m.action
+    if ($act -eq "reconnect") {
+        $script:DcNextTry = [DateTime]::MinValue
+        Reset-DcState "Reconnecting to Discord..."
+        return @($true, "")
+    }
+    if ($script:DcStage -ne "ready" -or -not ($script:DcPipe -and $script:DcPipe.IsOpen)) {
+        return @($false, "Discord isn't connected")
+    }
+    try {
+        switch ($act) {
+            "mute"       { Send-DcCmd "SET_VOICE_SETTINGS" @{ mute = [bool]$m.on } }
+            "deaf"       { Send-DcCmd "SET_VOICE_SETTINGS" @{ deaf = [bool]$m.on } }
+            "invol"      { Send-DcCmd "SET_VOICE_SETTINGS" @{ input = @{ volume = [math]::Max(0, [math]::Min(100, [int]$m.value)) } } }
+            "outvol"     { Send-DcCmd "SET_VOICE_SETTINGS" @{ output = @{ volume = [math]::Max(0, [math]::Min(200, [int]$m.value)) } } }
+            "mode"       { Send-DcCmd "SET_VOICE_SETTINGS" @{ mode = @{ type = [string]$m.text } } }
+            "ns"         { Send-DcCmd "SET_VOICE_SETTINGS" @{ noise_suppression = [bool]$m.on } }
+            "ec"         { Send-DcCmd "SET_VOICE_SETTINGS" @{ echo_cancellation = [bool]$m.on } }
+            "agc"        { Send-DcCmd "SET_VOICE_SETTINGS" @{ automatic_gain_control = [bool]$m.on } }
+            "indev"      { Send-DcCmd "SET_VOICE_SETTINGS" @{ input = @{ device_id = [string]$m.text } } }
+            "outdev"     { Send-DcCmd "SET_VOICE_SETTINGS" @{ output = @{ device_id = [string]$m.text } } }
+            "disconnect" { Send-DcCmd "SELECT_VOICE_CHANNEL" @{ channel_id = $null } }
+            default      { return @($false, "Unknown Discord action") }
+        }
+        return @($true, "")
+    } catch {
+        return @($false, "Discord: $($_.Exception.Message)")
+    }
+}
 # ---------------- commands ----------------
 # Waits up to ~5 s for the launched app's window (a new taskbar window, or the started process's own
 # window) and brings it to the front. Apps that reuse a window they already had activate themselves,
@@ -750,8 +1158,38 @@ function Handle-Message($ws, [string]$text) {
     switch ($m.type) {
         "watch" {
             $script:Watching = [bool]$m.on
-            if ($script:Watching) { Request-MediaUpdate 0; $script:ClipDirty = $true; $script:PowerDirty = $true }
+            if ($script:Watching) { Request-MediaUpdate 0; $script:ClipDirty = $true; $script:PowerDirty = $true; $script:DcDirty = $true }
             Log ("Panel " + $(if ($script:Watching) { "open: streaming stats" } else { "closed: stats paused" }))
+        }
+        "discord-cfg" {
+            $cid = [string]$m.clientId
+            if ($cid -cne $script:DcClientId) {
+                $script:DcClientId = $cid
+                Reset-DcState $(if ($cid) { "Open Discord on this PC" } else { "" })
+                Send-Json $ws (Get-Hello)
+            }
+        }
+        "discord-token" {
+            if ($m.ok -and $m.access_token) {
+                Save-DcToken ([pscustomobject]@{ access_token = [string]$m.access_token; refresh_token = [string]$m.refresh_token })
+                if ($script:DcPipe -and $script:DcPipe.IsOpen) {
+                    $script:DcStage = "auth"
+                    Send-DcCmd "AUTHENTICATE" @{ access_token = [string]$m.access_token }
+                }
+            } else {
+                $err = if ($m.error) { [string]$m.error } else { "Discord auth failed" }
+                if ($script:DcStage -eq "refresh" -and $script:DcPipe -and $script:DcPipe.IsOpen) {
+                    if (Test-Path $DcTokenFile) { try { Remove-Item $DcTokenFile -Force } catch {} }
+                    $script:DcStage = "authorize"
+                    $script:DcStatus = "Click Authorize in Discord"
+                    Send-DcCmd "AUTHORIZE" @{ client_id = $script:DcClientId; scopes = @("rpc", "rpc.voice.read", "rpc.voice.write") }
+                    $script:DcDirty = $true
+                } else {
+                    Log "Discord token error: $err"
+                    Reset-DcState $err
+                    $script:DcNextTry = (Get-Date).AddSeconds(15)
+                }
+            }
         }
         "refresh" { Send-Json $ws (Get-Hello) }
         "cmd" {
@@ -764,6 +1202,7 @@ function Handle-Message($ws, [string]$text) {
                 "mute"     { $res = Invoke-Audio "mute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "clip-set" { $res = Set-ClipText ([string]$m.text) }
+                "discord"  { $res = Invoke-Discord $m; $quiet = $res[0] }
                 "power"    { $r = Invoke-Power ([string]$m.action); $res = @($r[0], $r[1]); $after = $r[2] }
                 "quit"     { $script:Stopping = $true; $res = @($true, "Terminating Tether agent") }
                 default    { $res = @($false, "Unknown command") }
@@ -856,6 +1295,7 @@ function Start-Session($ws) {
                 $nextNotif = $now.AddSeconds($NotifInterval)
             }
         }
+        Step-Discord $ws
         if ($now -ge $nextPing) {
             Send-Json $ws "ping"
             $nextPing = $now.AddSeconds(30)
@@ -867,7 +1307,7 @@ function Start-Session($ws) {
 $backoff = 1
 $script:Stopping = $false
 Log "Tether agent starting as '$PcName' for $Email -> $Server"
-Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }))
+Log ("Power controls " + $(if ($AllowPower) { "on" } else { "off" }) + "; clipboard sync " + $(if ($ClipboardSync -and $NativeReady) { "on" } else { "off" }) + "; discord " + $(if ($DiscordEnabled -and $DcPipeReady) { "on" } else { "off" }))
 while (-not $script:Stopping) {
     $script:Watching = $false
     $ws = New-Object System.Net.WebSockets.ClientWebSocket

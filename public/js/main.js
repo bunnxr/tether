@@ -7,6 +7,7 @@ import { initStats, renderStats, drawCharts } from "./stats.js";
 import { initMedia, tickMedia, startWave, clearTrackHighlight } from "./media.js";
 import { initAlerts, renderNotifs, markAlertsRead, clearPeek } from "./alerts.js";
 import { initActions, tickPower, renderClip, renderProcs } from "./actions.js";
+import { initDiscord } from "./discord.js";
 import { setPcSwitchHook, renderPcs, renderBlocked } from "./pcs.js";
 import { initWs, renderAll, connect } from "./ws.js";
 
@@ -45,6 +46,7 @@ initStats();
 initMedia({ clearPeek });
 initAlerts();
 initActions();
+initDiscord();
 initWs();
 
 let secN = 0;

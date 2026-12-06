@@ -7,6 +7,7 @@ const MAX_NOTIFS = 50;
 export class Hub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    this.env = env;
     // Keepalive pings are answered without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -25,6 +26,7 @@ export class Hub extends DurableObject {
       this.ctx.acceptWebSocket(server, ["agent", "agent:" + pc]);
       server.serializeAttachment({ role: "agent", pc });
       this.send(server, { type: "watch", on: this.uis().length > 0 });
+      this.send(server, { type: "discord-cfg", clientId: str(this.env && this.env.DISCORD_CLIENT_ID, 40) });
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -72,6 +74,14 @@ export class Hub extends DurableObject {
         case "power":
           this.broadcast({ type: "power", pc, pending: msg.pending && typeof msg.pending === "object" ? { kind: str(msg.pending.kind, 20), at: num(msg.pending.at) } : null });
           break;
+        case "discord":
+          this.broadcast({ type: "discord", pc, ...sanitizeDiscord(msg) });
+          break;
+        case "discord-token": {
+          const tok = await exchangeDiscordToken(this.env, msg);
+          this.send(ws, { type: "discord-token", ...tok });
+          break;
+        }
         case "notif": {
           const n = {
             id: crypto.randomUUID(), pc,
@@ -182,7 +192,87 @@ function sanitizeInfo(info) {
   const caps = info.caps && typeof info.caps === "object" ? info.caps : {};
   return {
     host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), ip: str(info.ip, 45),
-    power: !!info.power, caps: { media: !!caps.media, audio: !!caps.audio, clip: !!caps.clip }, actions,
+    power: !!info.power, caps: { media: !!caps.media, audio: !!caps.audio, clip: !!caps.clip, discord: !!caps.discord }, actions,
   };
+}
+
+function arr(v) { return Array.isArray(v) ? v : v ? [v] : []; }
+
+function sanitizeDiscord(msg) {
+  const ch = msg.channel && typeof msg.channel === "object" ? {
+    id: str(msg.channel.id, 40),
+    name: str(msg.channel.name, 100),
+    guild: str(msg.channel.guild, 100),
+  } : null;
+  const members = arr(msg.members).slice(0, 60).map((m) => ({
+    id: str(m && m.id, 40),
+    name: str(m && m.name, 80),
+    avatar: str(m && m.avatar, 200),
+    mute: !!(m && m.mute),
+    deaf: !!(m && m.deaf),
+    selfMute: !!(m && m.selfMute),
+    selfDeaf: !!(m && m.selfDeaf),
+    speaking: !!(m && m.speaking),
+  })).filter((m) => m.id || m.name);
+  const v = msg.voice && typeof msg.voice === "object" ? msg.voice : null;
+  const devs = (list) => arr(list).slice(0, 30).map((d) => ({ id: str(d && d.id, 140), name: str(d && d.name, 100) })).filter((d) => d.id);
+  const voice = v ? {
+    mute: !!v.mute,
+    deaf: !!v.deaf,
+    inVol: num(v.inVol),
+    outVol: num(v.outVol),
+    mode: str(v.mode, 30),
+    ns: !!v.ns,
+    ec: !!v.ec,
+    agc: !!v.agc,
+    inId: str(v.inId, 140),
+    outId: str(v.outId, 140),
+    inDevs: devs(v.inDevs),
+    outDevs: devs(v.outDevs),
+  } : null;
+  return {
+    connected: !!msg.connected,
+    authed: !!msg.authed,
+    status: str(msg.status, 120),
+    channel: ch,
+    members,
+    voice,
+  };
+}
+
+async function exchangeDiscordToken(env, msg) {
+  const clientId = env && env.DISCORD_CLIENT_ID;
+  const clientSecret = env && env.DISCORD_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return { ok: false, error: "Discord credentials not set in Worker" };
+  const body = new URLSearchParams();
+  body.set("client_id", clientId);
+  body.set("client_secret", clientSecret);
+  if (typeof msg.refreshToken === "string" && msg.refreshToken) {
+    body.set("grant_type", "refresh_token");
+    body.set("refresh_token", msg.refreshToken);
+  } else if (typeof msg.code === "string" && msg.code) {
+    body.set("grant_type", "authorization_code");
+    body.set("code", msg.code);
+    body.set("redirect_uri", typeof msg.redirectUri === "string" && msg.redirectUri ? msg.redirectUri : "http://127.0.0.1");
+  } else {
+    return { ok: false, error: "Missing code or refreshToken" };
+  }
+  try {
+    const r = await fetch("https://discord.com/api/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    const d = await r.json();
+    if (!r.ok || !d.access_token) return { ok: false, error: str(d && (d.error_description || d.error), 160) || ("HTTP " + r.status) };
+    return {
+      ok: true,
+      access_token: String(d.access_token),
+      refresh_token: String(d.refresh_token || msg.refreshToken || ""),
+      expires_in: num(d.expires_in),
+    };
+  } catch (e) {
+    return { ok: false, error: str(e && e.message, 160) || "Token exchange failed" };
+  }
 }
 

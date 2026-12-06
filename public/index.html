@@ -73,6 +73,47 @@
           <h2>Launch</h2>
           <div class="acts" id="actions"><div class="empty">Select an online PC</div></div>
           </div>
+
+          <div id="discordWrap" class="sect" hidden>
+            <h2>Discord</h2>
+            <div class="card discord">
+              <div class="dchead">
+                <span class="dot" id="dcDot"></span>
+                <div class="dcmeta">
+                  <b id="dcChan">Discord</b>
+                  <small id="dcSub">Connecting…</small>
+                </div>
+                <button class="btn sm danger" id="dcLeave" type="button" hidden>Disconnect</button>
+                <button class="btn sm" id="dcRetry" type="button" hidden>Connect</button>
+              </div>
+              <div class="dcctls" id="dcCtls" hidden>
+                <button class="btn" id="dcMute" type="button" aria-pressed="false">
+                  <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="dcMuteX" d="M4 4l16 16" hidden/></svg>
+                  <span id="dcMuteTxt">Mute</span>
+                </button>
+                <button class="btn" id="dcDeaf" type="button" aria-pressed="false">
+                  <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/><path id="dcDeafX" d="M4 4l16 16" hidden/></svg>
+                  <span id="dcDeafTxt">Deafen</span>
+                </button>
+                <button class="btn sm dcgear" id="dcCfgBtn" type="button" aria-expanded="false" aria-label="Discord voice settings">Settings</button>
+              </div>
+              <div class="dcmems" id="dcMembers" hidden></div>
+              <div class="dcset" id="dcSettings" hidden>
+                <div class="dcslider"><span>Mic</span><input type="range" id="dcInVol" min="0" max="100" step="1" value="100" aria-label="Discord input volume"><b id="dcInVolV">100%</b></div>
+                <div class="dcslider"><span>Output</span><input type="range" id="dcOutVol" min="0" max="200" step="1" value="100" aria-label="Discord output volume"><b id="dcOutVolV">100%</b></div>
+                <div class="dcrow"><span>Input mode</span><div class="seg" id="dcModeSeg" role="group" aria-label="Discord input mode"><button type="button" data-v="VOICE_ACTIVITY">Voice</button><button type="button" data-v="PUSH_TO_TALK">PTT</button></div></div>
+                <div class="dctoggles">
+                  <button class="btn sm" id="dcNs" type="button" aria-pressed="false">Noise sup.</button>
+                  <button class="btn sm" id="dcEc" type="button" aria-pressed="false">Echo cancel</button>
+                  <button class="btn sm" id="dcAgc" type="button" aria-pressed="false">Auto gain</button>
+                </div>
+                <div class="dcdevs">
+                  <label><span>Mic device</span><select id="dcInDev" aria-label="Discord input device"></select></label>
+                  <label><span>Output device</span><select id="dcOutDev" aria-label="Discord output device"></select></label>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="col2">
