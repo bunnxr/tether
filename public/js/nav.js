@@ -15,6 +15,7 @@ let hooks = {
   onWakeToggle: () => {},
   onTimeFormatChange: () => {},
   onEcoToggle: () => {},
+  onHome: () => {},
 };
 
 export function setNavHooks(h) { hooks = { ...hooks, ...h }; }
@@ -27,7 +28,7 @@ export function setPage(p) {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.p === p));
   if (p === "notifs") hooks.markAlertsRead();
   if (p === "procs") hooks.renderProcs(); else $("q").blur();
-  if (p === "home") requestAnimationFrame(() => hooks.drawCharts());
+  if (p === "home") requestAnimationFrame(() => { hooks.drawCharts(); hooks.onHome(); });
   requestAnimationFrame(paintAllSegs);
 }
 

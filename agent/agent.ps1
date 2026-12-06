@@ -867,6 +867,37 @@ namespace __NS__ {
         public static int UptimeSec() {
             return (int)(GetTickCount64() / 1000UL);
         }
+
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll")] static extern bool Process32First(IntPtr snap, ref PE32 pe);
+        [DllImport("kernel32.dll")] static extern bool Process32Next(IntPtr snap, ref PE32 pe);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct PE32 {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        public static int[] ParentPairs() {
+            var list = new List<int>();
+            IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+            if (snap != IntPtr.Zero && snap != new IntPtr(-1)) {
+                try {
+                    var pe = new PE32 { dwSize = (uint)Marshal.SizeOf(typeof(PE32)) };
+                    if (Process32First(snap, ref pe)) {
+                        do {
+                            list.Add((int)pe.th32ProcessID);
+                            list.Add((int)pe.th32ParentProcessID);
+                        } while (Process32Next(snap, ref pe));
+                    }
+                } finally { CloseHandle(snap); }
+            }
+            return list.ToArray();
+        }
     }
 
     public class HookReq {
@@ -1568,6 +1599,11 @@ function Get-Stats {
     if ($script:LastSample) { $elapsed = ($now - $script:LastSample).TotalSeconds }
     $script:LastSample = $now
 
+    $ppids = @{}
+    if ($CoreReady) {
+        $pairs = $script:T_Sys::ParentPairs()
+        for ($i = 0; $i -lt ($pairs.Length - 1); $i += 2) { $ppids[$pairs[$i]] = $pairs[$i + 1] }
+    }
     $next = @{}
     $procs = foreach ($p in Get-Process) {
         if ($p.Id -eq 0) { continue }
@@ -1578,11 +1614,19 @@ function Get-Stats {
         if ($elapsed -gt 0 -and $script:CpuPrev.ContainsKey($p.Id)) {
             $pct = [math]::Max(0, ($cpuSec - $script:CpuPrev[$p.Id]) / ($elapsed * $NCpu) * 100)
         }
+        $title = ""
+        try {
+            $wt = [string]$p.MainWindowTitle
+            if ($wt) { $title = if ($wt.Length -gt 60) { $wt.Substring(0, 60) } else { $wt } }
+        } catch {}
+        $pp = if ($ppids.ContainsKey($p.Id)) { [int]$ppids[$p.Id] } else { 0 }
         [pscustomobject]@{
-            pid  = $p.Id
-            name = $p.ProcessName
-            cpu  = [math]::Round($pct, 1)
-            mem  = [math]::Round($p.WorkingSet64 / 1MB, 1)
+            pid   = $p.Id
+            ppid  = $pp
+            name  = $p.ProcessName
+            title = $title
+            cpu   = [math]::Round($pct, 1)
+            mem   = [math]::Round($p.WorkingSet64 / 1MB, 1)
         }
     }
     $script:CpuPrev = $next
@@ -2261,20 +2305,60 @@ function Invoke-Launch([string]$id) {
     }
 }
 
-function Invoke-Kill($procId, [string]$name) {
-    $procId = $procId -as [int]
-    if (-not $procId) { return @($false, "Bad PID") }
-    if ($procId -eq $PID) { return @($false, "Refusing to end the agent") }
-    $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
-    if (-not $p) { return @($false, "PID $procId already gone") }
-    if ($name -and $p.ProcessName -ne $name) { return @($false, "PID $procId is now $($p.ProcessName), not $name. Not ending it") }
-    if ($Protected -contains $p.ProcessName.ToLower()) { return @($false, "$($p.ProcessName) is protected") }
-    try {
-        Stop-Process -Id $procId -Force
-        return @($true, "Ended $($p.ProcessName) ($procId)")
-    } catch {
-        return @($false, "Could not end $($p.ProcessName): $($_.Exception.Message)")
+function Test-IsAncestor([int]$candPid, [int]$targetPid) {
+    if (-not $CoreReady -or $candPid -le 0 -or $targetPid -le 0) { return $false }
+    $pairs = $script:T_Sys::ParentPairs()
+    $map = @{}
+    for ($i = 0; $i -lt ($pairs.Length - 1); $i += 2) { $map[$pairs[$i]] = $pairs[$i + 1] }
+    $cur = $targetPid
+    for ($k = 0; $k -lt 16 -and $map.ContainsKey($cur); $k++) {
+        $par = $map[$cur]
+        if ($par -eq $candPid) { return $true }
+        $cur = $par
     }
+    return $false
+}
+
+function Invoke-Kill($procId, [string]$name, [bool]$tree = $false, [string]$extraPids = "") {
+    $procId = $procId -as [int]
+    $targets = New-Object System.Collections.Generic.List[int]
+    if ($procId -and $procId -ne $PID) { [void]$targets.Add($procId) }
+    if ($extraPids) {
+        foreach ($tok in ($extraPids -split ',')) {
+            $eid = $tok.Trim() -as [int]
+            if ($eid -and $eid -ne $PID -and -not $targets.Contains($eid)) { [void]$targets.Add($eid) }
+        }
+    }
+    if ($targets.Count -eq 0) {
+        if ($procId -eq $PID) { return @($false, "Refusing to end the agent") }
+        return @($false, "Bad PID")
+    }
+    $primary = Get-Process -Id $targets[0] -ErrorAction SilentlyContinue
+    if (-not $primary -and $targets.Count -eq 1) { return @($false, "PID $($targets[0]) already gone") }
+    if ($primary) {
+        if ($name -and $primary.ProcessName -ne $name) { return @($false, "PID $($targets[0]) is now $($primary.ProcessName), not $name. Not ending it") }
+        if ($Protected -contains $primary.ProcessName.ToLower()) { return @($false, "$($primary.ProcessName) is protected") }
+    }
+    $killed = 0; $lastErr = ""
+    foreach ($tid in $targets) {
+        $p = Get-Process -Id $tid -ErrorAction SilentlyContinue
+        if (-not $p) { continue }
+        if ($Protected -contains $p.ProcessName.ToLower()) { continue }
+        if ($tree -and (Test-IsAncestor $tid $PID)) { continue }
+        $tkArgs = if ($tree) { @("/F", "/T", "/PID", "$tid") } else { @("/F", "/PID", "$tid") }
+        $out = & taskkill.exe @tkArgs 2>&1
+        if ($LASTEXITCODE -eq 0 -or -not (Get-Process -Id $tid -ErrorAction SilentlyContinue)) {
+            $killed++
+        } else {
+            $lastErr = ($out -join " ").Trim()
+        }
+    }
+    $label = if ($name) { $name } elseif ($primary) { $primary.ProcessName } else { "PID $procId" }
+    if ($killed -gt 0) {
+        $suffix = if ($tree) { "tree ($killed)" } else { "($($targets[0]))" }
+        return @($true, "Force ended $label $suffix")
+    }
+    return @($false, "taskkill failed for ${label}: $lastErr")
 }
 
 # ---------------- websocket ----------------
@@ -2333,7 +2417,7 @@ function Handle-Message($ws, [string]$text) {
             $res = $null; $after = $null; $quiet = $false
             switch ($m.cmd) {
                 "launch"   { $res = Invoke-Launch $m.id }
-                "kill"     { $res = Invoke-Kill $m.pid $m.name }
+                "kill"     { $res = Invoke-Kill $m.pid $m.name ([bool]$m.on) ([string]$m.text) }
                 "media"    { $res = Invoke-Media ([string]$m.action) $m.value; $quiet = $res[0]; Request-MediaUpdate 450 }
                 "volume"   { $res = Invoke-Audio "volume" $m.value; $quiet = $res[0]; Request-MediaUpdate 150 }
                 "mute"     { $res = Invoke-Audio "mute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
@@ -2343,8 +2427,24 @@ function Handle-Message($ws, [string]$text) {
                 "teams"    { $res = Invoke-Teams $m $ws; $quiet = $res[0] }
                 "approve"  {
                     $ok = $false
-                    if ($HookReady) { $ok = $script:T_Hook::Resolve([string]$m.id, [string]$m.action, "Decided from Tether panel") }
-                    $script:ActiveApprovals.Remove([string]$m.id)
+                    $aid = [string]$m.id
+                    $act = [string]$m.action
+                    $apInfo = $script:ActiveApprovals[$aid]
+                    $dec = if ($act -eq "allow-1h") { "allow" } else { $act }
+                    if ($HookReady) { $ok = $script:T_Hook::Resolve($aid, $dec, "Decided from Tether panel") }
+                    $script:ActiveApprovals.Remove($aid)
+                    if ($act -eq "allow-1h" -and $apInfo -and $apInfo.src) {
+                        $grantSrc = [string]$apInfo.src
+                        $script:ApprovalGrants[$grantSrc] = (NowMs) + 3600000
+                        Log "Granted 1 hr auto-approval for $grantSrc"
+                        foreach ($oid in @($script:ActiveApprovals.Keys)) {
+                            if ($script:ActiveApprovals[$oid].src -eq $grantSrc) {
+                                if ($HookReady) { [void]$script:T_Hook::Resolve($oid, "allow", "Allowed by 1 hr grant") }
+                                $script:ActiveApprovals.Remove($oid)
+                                try { Send-Json $ws ([pscustomobject]@{ type = "approval-done"; id = $oid }) } catch {}
+                            }
+                        }
+                    }
                     $res = @($ok, $(if ($ok) { "" } else { "Approval request already expired" }))
                     $quiet = $ok
                 }
@@ -2375,6 +2475,7 @@ function Get-WpnStamp {
 # ---------------- Remote tool approval hooks (Claude Code & Antigravity) ----------------
 $script:HookReady = $false
 $script:ActiveApprovals = @{}
+$script:ApprovalGrants = @{}
 
 function Install-AgentHooks([bool]$enable) {
     $hookSrc = @'
@@ -2653,19 +2754,29 @@ function Start-Session($ws) {
         Step-Teams $ws
         if ($script:HookReady) {
             foreach ($hr in $script:T_Hook::Drain()) {
+                $ap = Convert-HookRequest $hr
+                $nowMs = NowMs
+                if ($script:ApprovalGrants.ContainsKey($ap.source)) {
+                    if ($nowMs -lt $script:ApprovalGrants[$ap.source]) {
+                        [void]$script:T_Hook::Resolve($hr.Id, "allow", "Allowed by 1 hr grant")
+                        Log "Auto-allowed [$($ap.source)] $($ap.tool) (1 hr grant)"
+                        continue
+                    } else {
+                        $script:ApprovalGrants.Remove($ap.source)
+                    }
+                }
                 if (-not $script:Watching) {
                     [void]$script:T_Hook::Resolve($hr.Id, "ask", "Tether panel is not open")
                     continue
                 }
-                $ap = Convert-HookRequest $hr
-                $script:ActiveApprovals[$ap.id] = $ap.expiresAt
+                $script:ActiveApprovals[$ap.id] = @{ exp = $ap.expiresAt; src = $ap.source }
                 Log "Approval request [$($ap.source)] $($ap.tool): $($ap.summary)"
                 Send-Json $ws ([pscustomobject]@{ type = "approval"; req = $ap })
             }
             if ($script:ActiveApprovals.Count -gt 0) {
                 $nowMs = NowMs
                 foreach ($k in @($script:ActiveApprovals.Keys)) {
-                    if ($nowMs -gt $script:ActiveApprovals[$k]) {
+                    if ($nowMs -gt $script:ActiveApprovals[$k].exp) {
                         $script:ActiveApprovals.Remove($k)
                         try { Send-Json $ws ([pscustomobject]@{ type = "approval-done"; id = $k }) } catch {}
                     }

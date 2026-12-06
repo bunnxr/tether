@@ -87,12 +87,20 @@ function decide(action) {
     clearPcApprovals(pc);
     return;
   }
+  const curItem = state.approvals.find((x) => x.id === id);
   if (!send({ type: "cmd", pc, cmd: "approve", id, action })) return;
-  removeApproval(id);
+  if (action === "allow-1h" && curItem) {
+    state.approvals = state.approvals.filter((x) => !(x.pc === pc && x.source === curItem.source));
+    renderApprovals();
+    toast(`Allowed ${curItem.source === "claude" ? "Claude Code" : "Antigravity"} for 1 hr`, "ok");
+  } else {
+    removeApproval(id);
+  }
 }
 
 export function initApprovals() {
   $("apAllow").onclick = () => decide("allow");
+  $("apAllow1h").onclick = () => decide("allow-1h");
   $("apDeny").onclick = () => decide("deny");
   $("apAsk").onclick = () => decide("ask");
   $("apClose").onclick = () => decide("ask");

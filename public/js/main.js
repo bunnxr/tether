@@ -37,9 +37,10 @@ setNavHooks({
     syncMotion();
     state.firstTick = true;
     tick();
-    startWave();
+    startWave(true);
     drawCharts();
   },
+  onHome: () => startWave(),
 });
 
 setPcSwitchHook(() => {

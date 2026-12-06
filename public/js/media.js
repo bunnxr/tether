@@ -123,7 +123,14 @@ export function tickMedia() {
   startWave();
 }
 
-export function startWave() {
+export function startWave(snap = false) {
+  if (snap) {
+    if (waveRaf) { cancelAnimationFrame(waveRaf); waveRaf = 0; }
+    if (!reduced) {
+      const st = media.get(state.current), np = st && st.np;
+      if (np && np.playing) waveAmp = 1;
+    }
+  }
   if (!waveRaf) { waveLast = performance.now(); waveRaf = requestAnimationFrame(drawWave); }
 }
 

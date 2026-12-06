@@ -806,6 +806,10 @@ body {
     grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr)
   }
 
+  .clockslot .clockbox.has-teams {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr)
+  }
+
   .clockslot .clock {
     font-size: clamp(80px, min(15.5vw, 42vh), 210px)
   }
@@ -824,16 +828,49 @@ body {
   }
 
   .clockslot .teams-panel {
-    padding: 12px 14px;
-    gap: 10px
+    padding: clamp(14px, 3.8vh, 20px) clamp(16px, 2.6vw, 22px);
+    gap: clamp(10px, 2.8vh, 14px)
+  }
+
+  .clockslot .tmbadge {
+    padding: 5px 11px;
+    font-size: clamp(11.5px, 1.6vw, 13.5px)
+  }
+
+  .clockslot .tmtime {
+    font-size: clamp(12px, 1.7vw, 14.5px)
+  }
+
+  .clockslot .tmid b {
+    font-size: clamp(16px, 2.4vw, 21px)
+  }
+
+  .clockslot .tmid small {
+    font-size: clamp(12px, 1.6vw, 14px)
+  }
+
+  .clockslot .tmring-acts .btn {
+    min-height: clamp(50px, 14vh, 62px);
+    font-size: clamp(14px, 2vw, 16px)
   }
 
   .clockslot .tmbtn {
-    min-height: 46px
+    min-height: clamp(56px, 16vh, 72px);
+    padding: 8px 6px;
+    gap: 6px;
+    font-size: clamp(12px, 1.65vw, 14px);
+    border-radius: 15px
+  }
+
+  .clockslot .tmbtn .i {
+    width: clamp(20px, 2.8vw, 24px);
+    height: clamp(20px, 2.8vw, 24px)
   }
 
   .clockslot .tmleave {
-    min-height: 38px
+    min-height: clamp(46px, 12vh, 56px);
+    font-size: clamp(14px, 2vw, 16px);
+    border-radius: 15px
   }
 
   .clockslot .dlines {
@@ -991,6 +1028,10 @@ body {
   .clockslot .clockbox {
     grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
     column-gap: clamp(14px, 2.5vw, 30px)
+  }
+
+  .clockslot .clockbox.has-teams .clock {
+    font-size: clamp(70px, min(14.2vw, 52vh), 195px)
   }
 
   .clockslot .clock {
