@@ -719,12 +719,29 @@ body {
   .clockslot .clockbox {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-rows: 1fr auto auto auto 1fr;
-    grid-template-areas: ". strips" "clock strips" "minute strips" "date strips" ". strips";
+    grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
+    grid-template-areas: "discord strips" "clock strips" "minute strips" "date strips" ". strips";
     column-gap: clamp(18px, 4vw, 40px);
     align-content: center;
     padding: 0;
     margin: 0
+  }
+
+  .clockslot .dcdock {
+    grid-area: discord;
+    align-self: end;
+    justify-self: start;
+    margin-bottom: clamp(4px, 1.4vh, 10px);
+    max-width: 100%
+  }
+
+  .clockslot .dcstack {
+    max-height: clamp(64px, 24vh, 104px)
+  }
+
+  .clockslot .dcbtn {
+    width: clamp(25px, 7vh, 30px);
+    height: clamp(25px, 7vh, 30px)
   }
 
   .clockslot .clock {
@@ -813,15 +830,10 @@ body {
   }
 
   #actions,
-  #discordWrap>.card,
   #mediaWrap>.card,
   #clipWrap>.card {
     flex: 1;
     min-height: 0
-  }
-
-  .discord {
-    overflow-y: auto
   }
 
   .acts {
@@ -908,12 +920,8 @@ body {
     order: 2
   }
 
-  #discordWrap {
-    order: 3
-  }
-
   #clipWrap {
-    order: 4
+    order: 3
   }
 }
 

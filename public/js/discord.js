@@ -1,6 +1,6 @@
-// Discord voice channel participants, mute/deafen controls, and voice settings
+// Discord clock dock (above clock) and full Discord voice customization popup
 import { $, el, vis, discords, cur, caps, state, armTap, cmd } from "./state.js";
-import { restoreHome, paintSeg } from "./nav.js";
+import { paintSeg } from "./nav.js";
 
 let inDrag = 0, outDrag = 0, volSendT = 0;
 
@@ -21,41 +21,100 @@ function fillSelect(sel, devs, curId) {
   if (curId) sel.value = curId;
 }
 
+function armIconBtn(b, fn) {
+  if (b.classList.contains("armed")) {
+    clearTimeout(b._arm);
+    b.classList.remove("armed");
+    fn();
+    return;
+  }
+  b.classList.add("armed");
+  b._arm = setTimeout(() => b.classList.remove("armed"), 3000);
+}
+
+function makeAvatar(m) {
+  const av = el("div", "dcav");
+  if (m.avatar) {
+    const img = document.createElement("img");
+    img.src = m.avatar;
+    img.alt = "";
+    img.loading = "lazy";
+    av.append(img);
+  } else {
+    av.textContent = (m.name || "?").trim().charAt(0).toUpperCase();
+  }
+  return av;
+}
+
+export function openDcPop() {
+  renderDiscord();
+  $("dcPop").hidden = false;
+  requestAnimationFrame(() => paintSeg($("dcModeSeg"), (discords.get(state.current)?.voice?.mode) || "VOICE_ACTIVITY"));
+}
+
+export function closeDcPop() {
+  $("dcPop").hidden = true;
+}
+
 export function renderDiscord() {
   const p = cur(), c = caps();
-  const show = !!(p && p.online && c.discord);
-  if ($("discordWrap").hidden === show) {
-    $("discordWrap").hidden = !show;
-    restoreHome();
-  }
-  if (!show) return;
-
   const dc = discords.get(state.current) || {};
+  const ready = !!(p && p.online && c.discord && dc.connected && dc.authed);
   const ch = dc.channel;
   const v = dc.voice;
-  const ready = !!(dc.connected && dc.authed);
+  const list = Array.isArray(dc.members) ? dc.members : [];
 
-  $("dcDot").classList.toggle("on", !!(ready && ch));
-  $("dcChan").textContent = ch ? `# ${ch.name}` : (ready ? "Not in a voice channel" : "Discord");
-  $("dcSub").textContent = ch ? (ch.guild || "Voice") : (dc.status || (ready ? "Ready" : "Waiting for Discord…"));
+  // Clock dock: only shown once Discord RPC is authorized on the PC
+  $("dcDock").hidden = !ready;
+  if (!ready) {
+    closeDcPop();
+    return;
+  }
 
-  $("dcLeave").hidden = !(ready && ch);
-  $("dcRetry").hidden = ready;
-  $("dcCtls").hidden = !(ready && v);
+  $("dcDockIdle").hidden = !!ch;
+  $("dcDockVoice").hidden = !ch;
 
-  if (ready && v) {
-    const muted = !!(v.mute || v.deaf);
+  if (ch) {
+    $("dcDockUsers").replaceChildren(...list.map((m) => {
+      const row = el("div", "dcu" + (m.speaking ? " speaking" : ""));
+      const av = makeAvatar(m);
+      const name = el("span", "dcuname", m.name);
+      row.append(av, name);
+      if (m.mute || m.selfMute) row.append(el("span", "dctag" + (m.mute ? " srv" : ""), "M"));
+      if (m.deaf || m.selfDeaf) row.append(el("span", "dctag" + (m.deaf ? " srv" : ""), "D"));
+      return row;
+    }));
+  }
+
+  const muted = !!(v && (v.mute || v.deaf));
+  const deaf = !!(v && v.deaf);
+
+  // Quick icon-only buttons on the right side of the user stack
+  $("dcQuickMute").setAttribute("aria-pressed", String(muted));
+  vis($("dcQMuteX"), muted);
+  $("dcQuickDeaf").setAttribute("aria-pressed", String(deaf));
+  vis($("dcQDeafX"), deaf);
+
+  // Full popup content
+  $("dcDot").classList.toggle("on", !!ch);
+  $("dcChan").textContent = ch ? `# ${ch.name}` : "Not in a voice channel";
+  $("dcSub").textContent = ch ? (ch.guild || "Voice") : "Discord connected";
+  $("dcLeave").hidden = !ch;
+  $("dcCtls").hidden = !v;
+  $("dcSettings").hidden = !v;
+
+  if (v) {
     $("dcMute").setAttribute("aria-pressed", String(muted));
     $("dcMuteTxt").textContent = muted ? "Muted" : "Mute";
     vis($("dcMuteX"), muted);
 
-    $("dcDeaf").setAttribute("aria-pressed", String(!!v.deaf));
-    $("dcDeafTxt").textContent = v.deaf ? "Deafened" : "Deafen";
-    vis($("dcDeafX"), !!v.deaf);
+    $("dcDeaf").setAttribute("aria-pressed", String(deaf));
+    $("dcDeafTxt").textContent = deaf ? "Deafened" : "Deafen";
+    vis($("dcDeafX"), deaf);
 
     if (!inDrag) setRangeUi($("dcInVol"), $("dcInVolV"), v.inVol ?? 100, 100);
     if (!outDrag) setRangeUi($("dcOutVol"), $("dcOutVolV"), v.outVol ?? 100, 200);
-    paintSeg($("dcModeSeg"), v.mode || "VOICE_ACTIVITY");
+    if (!$("dcPop").hidden) paintSeg($("dcModeSeg"), v.mode || "VOICE_ACTIVITY");
 
     $("dcNs").setAttribute("aria-pressed", String(!!v.ns));
     $("dcEc").setAttribute("aria-pressed", String(!!v.ec));
@@ -63,27 +122,14 @@ export function renderDiscord() {
 
     fillSelect($("dcInDev"), v.inDevs, v.inId);
     fillSelect($("dcOutDev"), v.outDevs, v.outId);
-  } else {
-    $("dcSettings").hidden = true;
-    $("dcCfgBtn").setAttribute("aria-expanded", "false");
   }
 
   const memBox = $("dcMembers");
-  const list = Array.isArray(dc.members) ? dc.members : [];
-  memBox.hidden = !(ready && ch && list.length);
+  memBox.hidden = !(ch && list.length);
   if (!memBox.hidden) {
     memBox.replaceChildren(...list.map((m) => {
       const row = el("div", "dcmem" + (m.speaking ? " speaking" : ""));
-      const av = el("div", "dcav");
-      if (m.avatar) {
-        const img = document.createElement("img");
-        img.src = m.avatar;
-        img.alt = "";
-        img.loading = "lazy";
-        av.append(img);
-      } else {
-        av.textContent = (m.name || "?").trim().charAt(0).toUpperCase();
-      }
+      const av = makeAvatar(m);
       const name = el("span", "dcname", m.name);
       const flags = el("span", "dcflags");
       if (m.mute || m.selfMute) flags.append(el("span", "dctag" + (m.mute ? " srv" : ""), "M"));
@@ -97,7 +143,7 @@ export function renderDiscord() {
 export function initDiscord() {
   const sendDc = (action, extra) => cmd("discord", { action, ...extra });
 
-  $("dcMute").onclick = () => {
+  const toggleMute = () => {
     const dc = discords.get(state.current);
     const v = dc && dc.voice;
     if (!v) return;
@@ -106,7 +152,7 @@ export function initDiscord() {
     renderDiscord();
   };
 
-  $("dcDeaf").onclick = () => {
+  const toggleDeaf = () => {
     const dc = discords.get(state.current);
     const v = dc && dc.voice;
     if (!v) return;
@@ -115,16 +161,20 @@ export function initDiscord() {
     renderDiscord();
   };
 
-  $("dcLeave").onclick = () => armTap($("dcLeave"), () => sendDc("disconnect"));
-  $("dcRetry").onclick = () => sendDc("reconnect");
+  $("dcDockIdle").onclick = openDcPop;
+  $("dcDockUsers").onclick = openDcPop;
+  $("dcDockUsers").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDcPop(); } };
+  $("dcClose").onclick = closeDcPop;
+  $("dcPop").onclick = (e) => { if (e.target === $("dcPop")) closeDcPop(); };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("dcPop").hidden) closeDcPop(); });
 
-  $("dcCfgBtn").onclick = () => {
-    const box = $("dcSettings");
-    const open = box.hidden;
-    box.hidden = !open;
-    $("dcCfgBtn").setAttribute("aria-expanded", String(open));
-    if (open) requestAnimationFrame(() => paintSeg($("dcModeSeg"), (discords.get(state.current)?.voice?.mode) || "VOICE_ACTIVITY"));
-  };
+  $("dcQuickMute").onclick = toggleMute;
+  $("dcQuickDeaf").onclick = toggleDeaf;
+  $("dcQuickLeave").onclick = () => armIconBtn($("dcQuickLeave"), () => sendDc("disconnect"));
+
+  $("dcMute").onclick = toggleMute;
+  $("dcDeaf").onclick = toggleDeaf;
+  $("dcLeave").onclick = () => armTap($("dcLeave"), () => sendDc("disconnect"));
 
   $("dcInVol").addEventListener("input", (e) => {
     const v = Number(e.target.value);
@@ -178,4 +228,3 @@ export function initDiscord() {
   $("dcInDev").onchange = (e) => sendDc("indev", { text: e.target.value });
   $("dcOutDev").onchange = (e) => sendDc("outdev", { text: e.target.value });
 }
-

@@ -458,9 +458,132 @@ input[type=range]::-moz-range-thumb {
   border-radius: 16px
 }
 
-/* ---------- discord ---------- */
+/* ---------- discord clock dock & popup ---------- */
+.dcdock {
+  grid-area: discord;
+  margin-bottom: 10px
+}
+
+.dcidle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--mute);
+  transition: color .2s, background .2s, border-color .2s, transform .12s
+}
+
+.dcidle:hover {
+  color: var(--ink);
+  background: var(--surface2);
+  border-color: var(--border2)
+}
+
+.dcidle:active {
+  transform: scale(.94)
+}
+
+.dcvoice {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 100%
+}
+
+.dcstack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 108px;
+  overflow-y: auto;
+  cursor: pointer;
+  min-width: 0
+}
+
+.dcu {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 8px 3px 4px;
+  border-radius: 99px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color .15s, box-shadow .15s, background .15s
+}
+
+.dcu.speaking {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 25%, transparent)
+}
+
+.dcu .dcav {
+  width: 22px;
+  height: 22px;
+  font-size: 10px
+}
+
+.dcuname {
+  font: 500 12px/1.2 var(--sans);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 118px
+}
+
+.dcbtns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none
+}
+
+.dcbtn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--mute);
+  transition: color .18s, background .18s, border-color .18s, transform .1s
+}
+
+.dcbtn:hover {
+  color: var(--ink);
+  background: var(--surface2);
+  border-color: var(--border2)
+}
+
+.dcbtn:active {
+  transform: scale(.93)
+}
+
+.dcbtn[aria-pressed=true] {
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  color: var(--bad)
+}
+
+.dcbtn.danger:hover {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent)
+}
+
+.dcbtn.armed,
+.dcbtn.armed:hover {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff
+}
+
 .discord {
-  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px
