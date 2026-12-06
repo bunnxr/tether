@@ -112,7 +112,15 @@
 
 * {
   box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent
+  -webkit-tap-highlight-color: transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0
 }
 
 [hidden] {
@@ -195,7 +203,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--dim);
+  color: var(--mute);
   font: 700 11px/1 var(--umono);
   letter-spacing: .03em;
   user-select: none
@@ -209,7 +217,8 @@ button {
 
 .brand span {
   font-weight: 400;
-  opacity: .8
+  color: var(--dim);
+  opacity: .85
 }
 
 .conn {
@@ -1596,14 +1605,14 @@ input::placeholder {
 #toasts {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
-  right: var(--padR, max(14px, env(safe-area-inset-right)));
-  left: auto;
+  left: var(--padL, max(14px, env(safe-area-inset-left)));
+  right: auto;
   bottom: auto;
   z-index: 80;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: flex-end;
+  align-items: flex-start;
   width: min(340px, calc(100vw - 24px));
   pointer-events: none
 }
@@ -1624,7 +1633,7 @@ input::placeholder {
   font: 500 14px/1.4 var(--sans);
   overflow-wrap: anywhere;
   opacity: 0;
-  transform: translateX(18px) translateY(-6px) scale(.97);
+  transform: translateX(-18px) translateY(-6px) scale(.97);
   transition: opacity .3s, transform .35s var(--ease)
 }
 
