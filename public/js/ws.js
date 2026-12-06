@@ -2,7 +2,7 @@
 import { $, cfg, clamp, HIST, pcs, hist, media, clips, power, lastTrack, histFor, state, setSender, toast } from "./state.js";
 import { renderStats } from "./stats.js";
 import { renderMedia, highlightNewTrack, showTrackPopup } from "./media.js";
-import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView } from "./alerts.js";
+import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView, highlightNotif } from "./alerts.js";
 import { renderActions, renderPower, renderClip, renderProcs } from "./actions.js";
 import { renderPcs, renderBlocked } from "./pcs.js";
 
@@ -101,7 +101,7 @@ function handle(m) {
       break;
     case "notif":
       state.notifs.push(m.n); if (state.notifs.length > 50) state.notifs.shift();
-      state.freshNotifId = m.n.id;
+      highlightNotif(m.n.id);
       if (!isViewingAlerts()) { state.unread++; updateBadge(); }
       renderNotifs(); alertUser();
       break;

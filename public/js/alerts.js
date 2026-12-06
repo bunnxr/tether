@@ -3,7 +3,17 @@ import { $, el, cfg, reduced, pcs, state, timeOpts, send, toast } from "./state.
 import { beep, unlock } from "./wake.js";
 import { goTo, restoreHome, sideways, wide } from "./nav.js";
 
-let alertsFreshTimer = 0;
+let alertsFreshTimer = 0, notifFreshTimer = 0;
+
+export function highlightNotif(id) {
+  clearTimeout(notifFreshTimer);
+  state.freshNotifId = id;
+  notifFreshTimer = setTimeout(() => {
+    state.freshNotifId = null;
+    notifFreshTimer = 0;
+    renderNotifs();
+  }, 4000);
+}
 
 export function clearPeek() {
   clearTimeout(state.peekTimer);
@@ -50,7 +60,7 @@ export function peekView(kind) {
     state.homeSec = dest.sec && !dest.sec.hidden ? dest.sec : null;
     const top = s === $("clockSlot") && wide.matches ? 0 : (sideways.matches || s === $("clockSlot") ? s.offsetTop : Math.max(0, s.offsetTop - 8));
     $("p-home").scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
-  }, 6000);
+  }, 4000);
 }
 
 export function alertUser() {
@@ -81,6 +91,7 @@ export function renderNotifs() {
 }
 
 export function markAlertsRead() {
+  clearTimeout(notifFreshTimer); notifFreshTimer = 0;
   if (!state.unread && !state.freshNotifId) return;
   state.unread = 0;
   state.freshNotifId = null;
@@ -123,7 +134,7 @@ export function initAlerts() {
     updateBadge();
     clearTimeout(alertsFreshTimer);
     $("alertsWrap").classList.add("fresh");
-    alertsFreshTimer = setTimeout(() => $("alertsWrap").classList.remove("fresh"), 6000);
+    alertsFreshTimer = setTimeout(() => $("alertsWrap").classList.remove("fresh"), 4000);
     alertUser();
     toast("Test alert");
   };

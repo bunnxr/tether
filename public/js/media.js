@@ -46,7 +46,7 @@ export function clearTrackHighlight() {
 export function highlightNewTrack() {
   clearTimeout(npNewTimer);
   $("npTitle").classList.add("np-new");
-  npNewTimer = setTimeout(() => { $("npTitle").classList.remove("np-new"); npNewTimer = 0; }, 6500);
+  npNewTimer = setTimeout(() => { $("npTitle").classList.remove("np-new"); npNewTimer = 0; }, 4000);
 }
 
 export function showTrackPopup(np) {
@@ -79,7 +79,7 @@ export function showTrackPopup(np) {
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
   requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add("in")));
-  t._hide = setTimeout(dismiss, 4500);
+  t._hide = setTimeout(dismiss, 4000);
 }
 
 export function renderMedia() {
