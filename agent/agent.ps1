@@ -282,6 +282,15 @@ namespace __NS__ {
         [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         public static void MediaKey(byte vk) { keybd_event(vk, 0, 1, UIntPtr.Zero); keybd_event(vk, 0, 3, UIntPtr.Zero); }
+        public static void SendCtrlShift(byte vk) {
+            keybd_event(0x11, 0, 0, UIntPtr.Zero);
+            keybd_event(0x10, 0, 0, UIntPtr.Zero);
+            keybd_event(vk, 0, 0, UIntPtr.Zero);
+            System.Threading.Thread.Sleep(35);
+            keybd_event(vk, 0, 2, UIntPtr.Zero);
+            keybd_event(0x10, 0, 2, UIntPtr.Zero);
+            keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        }
 
         delegate bool EnumProc(IntPtr h, IntPtr l);
         [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
@@ -326,6 +335,194 @@ namespace __NS__ {
                 SetForegroundWindow(h);
             } finally { if (attached) AttachThreadInput(me, fgThread, false); }
             return GetForegroundWindow() == h;
+        }
+    }
+
+    [Guid("77AA99A0-1BD6-484F-8B70-2C239C295283"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2 {
+        int _GetAudioSessionControl();
+        int _GetSimpleAudioVolume();
+        int GetSessionEnumerator(out IAudioSessionEnumerator SessionEnum);
+    }
+    [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator {
+        int GetCount(out int count);
+        int GetSession(int index, [MarshalAs(UnmanagedType.Interface)] out object session);
+    }
+    [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2 {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string val, ref Guid ctx);
+        [PreserveSig] int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+        [PreserveSig] int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string val, ref Guid ctx);
+        [PreserveSig] int GetGroupingParam(out Guid ret);
+        [PreserveSig] int SetGroupingParam(ref Guid ov, ref Guid ctx);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string ret);
+        [PreserveSig] int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string ret);
+        [PreserveSig] int GetProcessId(out uint pid);
+        [PreserveSig] int IsSystemSoundsSession();
+        [PreserveSig] int SetDuckingPreference(bool optOut);
+    }
+
+    public class TeamsProbe {
+        public bool Running;
+        public bool InCall;
+        public bool Ringing;
+        public string Title = "";
+        public string Caller = "";
+        public IntPtr Hwnd = IntPtr.Zero;
+    }
+
+    public static class TeamsHelper {
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Auto)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll")] static extern bool Process32First(IntPtr snap, ref PE32 pe);
+        [DllImport("kernel32.dll")] static extern bool Process32Next(IntPtr snap, ref PE32 pe);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        struct PE32 {
+            public uint dwSize, cntUsage, th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID, cntThreads, th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        static HashSet<uint> TeamsPids() {
+            var set = new HashSet<uint>();
+            foreach (var nm in new string[] { "ms-teams", "Teams" }) {
+                try {
+                    foreach (var p in Process.GetProcessesByName(nm)) {
+                        try { set.Add((uint)p.Id); } finally { p.Dispose(); }
+                    }
+                } catch {}
+            }
+            return set;
+        }
+
+        static List<uint> ActiveCapturePids() {
+            var active = new List<uint>();
+            var en = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            Guid iid = typeof(IAudioSessionManager2).GUID;
+            foreach (int role in new int[] { 0, 2 }) {
+                try {
+                    IMMDevice dev;
+                    if (en.GetDefaultAudioEndpoint(1, role, out dev) != 0 || dev == null) continue;
+                    object mgrObj;
+                    if (dev.Activate(ref iid, 23, IntPtr.Zero, out mgrObj) != 0 || mgrObj == null) continue;
+                    var mgr = (IAudioSessionManager2)mgrObj;
+                    IAudioSessionEnumerator sesEnum;
+                    if (mgr.GetSessionEnumerator(out sesEnum) != 0 || sesEnum == null) continue;
+                    int count;
+                    sesEnum.GetCount(out count);
+                    for (int i = 0; i < count; i++) {
+                        object sObj;
+                        if (sesEnum.GetSession(i, out sObj) != 0 || sObj == null) continue;
+                        var c2 = sObj as IAudioSessionControl2;
+                        if (c2 == null) continue;
+                        int st; uint pid;
+                        if (c2.GetState(out st) == 0 && st == 1 && c2.GetProcessId(out pid) == 0 && pid != 0) {
+                            active.Add(pid);
+                        }
+                    }
+                } catch {}
+            }
+            return active;
+        }
+
+        static Dictionary<uint, uint> ParentMap() {
+            var map = new Dictionary<uint, uint>();
+            IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+            if (snap != IntPtr.Zero && snap != new IntPtr(-1)) {
+                try {
+                    var pe = new PE32 { dwSize = (uint)Marshal.SizeOf(typeof(PE32)) };
+                    if (Process32First(snap, ref pe)) {
+                        do { map[pe.th32ProcessID] = pe.th32ParentProcessID; } while (Process32Next(snap, ref pe));
+                    }
+                } finally { CloseHandle(snap); }
+            }
+            return map;
+        }
+
+        static bool BelongsTo(uint pid, HashSet<uint> roots, Dictionary<uint, uint> parents) {
+            if (roots.Contains(pid)) return true;
+            uint cur = pid;
+            for (int i = 0; i < 6 && parents.ContainsKey(cur); i++) {
+                cur = parents[cur];
+                if (roots.Contains(cur)) return true;
+            }
+            return false;
+        }
+
+        public static TeamsProbe Probe() {
+            var res = new TeamsProbe();
+            var pids = TeamsPids();
+            if (pids.Count == 0) return res;
+            res.Running = true;
+
+            var cap = ActiveCapturePids();
+            if (cap.Count > 0) {
+                var parents = ParentMap();
+                foreach (uint cpid in cap) {
+                    if (BelongsTo(cpid, pids, parents)) { res.InCall = true; break; }
+                }
+            }
+
+            IntPtr mainHwnd = IntPtr.Zero, callHwnd = IntPtr.Zero;
+            string mainTitle = "", callTitle = "";
+            EnumWindows((h, l) => {
+                if (!IsWindowVisible(h)) return true;
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (!pids.Contains(pid)) return true;
+                var sb = new StringBuilder(256);
+                int n = GetWindowText(h, sb, 256);
+                if (n <= 0) return true;
+                string t = sb.ToString().Trim();
+                if (t.Length == 0) return true;
+                string tl = t.ToLowerInvariant();
+                if (tl.Contains("incoming call") || tl.Contains("is calling") || tl.EndsWith("calling") || tl.Contains("ringing")) {
+                    res.Ringing = true;
+                    res.Caller = t;
+                    callHwnd = h;
+                    callTitle = t;
+                } else if (callHwnd == IntPtr.Zero && !tl.StartsWith("chat |") && !tl.StartsWith("activity |") && !tl.StartsWith("calendar |") && !tl.StartsWith("teams |")) {
+                    callHwnd = h;
+                    callTitle = t;
+                } else if (mainHwnd == IntPtr.Zero) {
+                    mainHwnd = h;
+                    mainTitle = t;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            res.Hwnd = callHwnd != IntPtr.Zero ? callHwnd : mainHwnd;
+            res.Title = callTitle.Length > 0 ? callTitle : mainTitle;
+            return res;
+        }
+
+        public static bool SendAction(byte vk) {
+            var p = Probe();
+            if (p.Hwnd == IntPtr.Zero) return false;
+            Native.UnlockForeground();
+            Native.Focus(p.Hwnd);
+            System.Threading.Thread.Sleep(60);
+            Native.SendCtrlShift(vk);
+            return true;
+        }
+
+        public static bool FocusWindow() {
+            var p = Probe();
+            if (p.Hwnd == IntPtr.Zero) return false;
+            Native.UnlockForeground();
+            return Native.Focus(p.Hwnd);
         }
     }
 
@@ -698,6 +895,7 @@ try {
     $script:T_Shell  = "$CoreNs.ShellIcon"   -as [type]
     $script:T_Native = "$CoreNs.Native"      -as [type]
     $script:T_Sys    = "$CoreNs.SysInfo"     -as [type]
+    $script:T_Teams  = "$CoreNs.TeamsHelper" -as [type]
     $script:T_Hook   = "$CoreNs.HookBridge"  -as [type]
     $script:T_Pipe   = "$CoreNs.DiscordPipe" -as [type]
     $script:T_Wpn    = "$CoreNs.WpnDb"       -as [type]
@@ -998,7 +1196,7 @@ function Get-Hello {
             user    = $env:USERNAME
             ip      = Get-LocalIp
             power   = $AllowPower
-            caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady); discord = ($DiscordEnabled -and $DcPipeReady -and [bool]$script:DcClientId) }
+            caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady); discord = ($DiscordEnabled -and $DcPipeReady -and [bool]$script:DcClientId); teams = ($script:T_Teams -ne $null) }
             actions = @($Actions | ForEach-Object { [pscustomobject]@{ id = $_.id; label = $_.label } })
         }
     }
@@ -1589,6 +1787,108 @@ function Invoke-Discord($m) {
         return @($false, "Discord: $($_.Exception.Message)")
     }
 }
+# ---------------- Microsoft Teams call monitor & controls ----------------
+$script:TeamsState    = "idle"
+$script:TeamsRunning  = $false
+$script:TeamsTitle    = ""
+$script:TeamsCaller   = ""
+$script:TeamsMuted    = $false
+$script:TeamsCam      = $false
+$script:TeamsHand     = $false
+$script:TeamsSince    = 0
+$script:TeamsRingUntil = [DateTime]::MinValue
+$script:TeamsRingCaller = ""
+$script:TeamsLastKey  = ""
+$script:TeamsNextPoll = [DateTime]::MinValue
+$script:TeamsDirty    = $true
+
+function Get-TeamsPayload {
+    $sysM = $null
+    if ($NativeReady) { try { $sysM = $script:T_Native::GetMute(1) } catch {} }
+    [pscustomobject]@{
+        type    = "teams"
+        running = $script:TeamsRunning
+        state   = $script:TeamsState
+        title   = $script:TeamsTitle
+        caller  = $script:TeamsCaller
+        muted   = $script:TeamsMuted
+        cam     = $script:TeamsCam
+        hand    = $script:TeamsHand
+        sysMute = $sysM
+        since   = $script:TeamsSince
+    }
+}
+
+function Note-TeamsNotif($n) {
+    if ($n.app -notmatch 'Teams') { return }
+    $txt = ($n.title + " " + $n.body).Trim()
+    if ($txt -match 'calling|incoming call|ringing|video call|audio call') {
+        $script:TeamsRingCaller = $n.title
+        $script:TeamsRingUntil = (Get-Date).AddSeconds(35)
+        $script:TeamsNextPoll = [DateTime]::MinValue
+        $script:TeamsDirty = $true
+    }
+}
+
+function Step-Teams($ws) {
+    if (-not $script:T_Teams) { return }
+    $now = Get-Date
+    if ($now -ge $script:TeamsNextPoll -or $script:TeamsDirty) {
+        $p = $script:T_Teams::Probe()
+        $script:TeamsRunning = [bool]$p.Running
+        $newState = "idle"
+        if ($p.InCall) {
+            $newState = "inCall"
+            $script:TeamsRingUntil = [DateTime]::MinValue
+            $script:TeamsRingCaller = ""
+            if (-not $script:TeamsSince) { $script:TeamsSince = NowMs }
+        } elseif ($p.Ringing -or ($now -lt $script:TeamsRingUntil -and $p.Running)) {
+            $newState = "ringing"
+            $script:TeamsSince = 0
+        } else {
+            $script:TeamsSince = 0
+            $script:TeamsMuted = $false
+            $script:TeamsCam   = $false
+            $script:TeamsHand  = $false
+        }
+        $script:TeamsState  = $newState
+        $script:TeamsTitle  = [string]$p.Title
+        $script:TeamsCaller = if ($p.Caller) { [string]$p.Caller } else { $script:TeamsRingCaller }
+        $interval = if ($newState -ne "idle" -or $script:Watching) { 600 } else { 1500 }
+        $script:TeamsNextPoll = $now.AddMilliseconds($interval)
+        $sysM = $null
+        if ($NativeReady) { try { $sysM = $script:T_Native::GetMute(1) } catch {} }
+        $key = "$($script:TeamsRunning)|$($script:TeamsState)|$($script:TeamsTitle)|$($script:TeamsCaller)|$($script:TeamsMuted)|$($script:TeamsCam)|$($script:TeamsHand)|$sysM"
+        if ($script:TeamsDirty -or $key -cne $script:TeamsLastKey) {
+            $script:TeamsLastKey = $key
+            $script:TeamsDirty = $false
+            Send-Json $ws (Get-TeamsPayload)
+        }
+    }
+}
+
+function Invoke-Teams($m, $ws) {
+    if (-not $script:T_Teams) { return @($false, "Teams helper unavailable on this PC") }
+    $act = [string]$m.action
+    switch ($act) {
+        "mute"         { if ($script:T_Teams::SendAction(0x4D)) { $script:TeamsMuted = -not $script:TeamsMuted } else { return @($false, "Open Teams call window first") } }
+        "cam"          { if ($script:T_Teams::SendAction(0x4F)) { $script:TeamsCam = -not $script:TeamsCam } else { return @($false, "Open Teams call window first") } }
+        "share"        { if (-not $script:T_Teams::SendAction(0x45)) { return @($false, "Open Teams call window first") } }
+        "hand"         { if ($script:T_Teams::SendAction(0x4B)) { $script:TeamsHand = -not $script:TeamsHand } else { return @($false, "Open Teams call window first") } }
+        "leave"        { [void]$script:T_Teams::SendAction(0x48); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "accept-audio" { [void]$script:T_Teams::SendAction(0x53); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "accept-video" { [void]$script:T_Teams::SendAction(0x41); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "decline"      { [void]$script:T_Teams::SendAction(0x44); $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsNextPoll = [DateTime]::MinValue }
+        "dismiss"      { $script:TeamsRingUntil = [DateTime]::MinValue; $script:TeamsRingCaller = "" }
+        "sysmute"      { if ($NativeReady) { $cur = $script:T_Native::GetMute(1); $script:T_Native::SetMute(1, -not $cur); Request-MediaUpdate 100 } else { return @($false, "Audio control unavailable") } }
+        "focus"        { if (-not $script:T_Teams::FocusWindow()) { return @($false, "Teams window not found") } }
+        default        { return @($false, "Unknown Teams action") }
+    }
+    $script:TeamsDirty = $true
+    Step-Teams $ws
+    return @($true, "")
+}
+
 # ---------------- commands ----------------
 # Waits up to ~5 s for the launched app's window (a new taskbar window, or the started process's own
 # window) and brings it to the front. Apps that reuse a window they already had activate themselves,
@@ -1662,7 +1962,7 @@ function Handle-Message($ws, [string]$text) {
     switch ($m.type) {
         "watch" {
             $script:Watching = [bool]$m.on
-            if ($script:Watching) { Request-MediaUpdate 0; $script:ClipDirty = $true; $script:PowerDirty = $true; $script:DcDirty = $true }
+            if ($script:Watching) { Request-MediaUpdate 0; $script:ClipDirty = $true; $script:PowerDirty = $true; $script:DcDirty = $true; $script:TeamsDirty = $true }
             Log ("Panel " + $(if ($script:Watching) { "open: streaming stats" } else { "closed: stats paused" }))
         }
         "discord-cfg" {
@@ -1707,6 +2007,7 @@ function Handle-Message($ws, [string]$text) {
                 "micmute"  { $res = Invoke-Audio "micmute" $m.on; $quiet = $res[0]; Request-MediaUpdate 100 }
                 "clip-set" { $res = Set-ClipText ([string]$m.text) }
                 "discord"  { $res = Invoke-Discord $m; $quiet = $res[0] }
+                "teams"    { $res = Invoke-Teams $m $ws; $quiet = $res[0] }
                 "approve"  {
                     $ok = $false
                     if ($HookReady) { $ok = $script:T_Hook::Resolve([string]$m.id, [string]$m.action, "Decided from Tether panel") }
@@ -2009,12 +2310,14 @@ function Start-Session($ws) {
                 $lastWpnStamp = $wpnStamp
                 foreach ($n in Read-Notifications) {
                     Log "Notification from $($n.app): $($n.title)"
+                    Note-TeamsNotif $n
                     Send-Json $ws $n
                 }
                 $nextNotif = $now.AddSeconds($NotifInterval)
             }
         }
         Step-Discord $ws
+        Step-Teams $ws
         if ($script:HookReady) {
             foreach ($hr in $script:T_Hook::Drain()) {
                 if (-not $script:Watching) {

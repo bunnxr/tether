@@ -8,6 +8,7 @@ import { initMedia, tickMedia, startWave, clearTrackHighlight } from "./media.js
 import { initAlerts, renderNotifs, markAlertsRead, clearPeek } from "./alerts.js";
 import { initActions, tickPower, renderClip, renderProcs } from "./actions.js";
 import { initDiscord } from "./discord.js";
+import { initTeams, tickTeams } from "./teams.js";
 import { initApprovals, tickApprovals } from "./approvals.js";
 import { setPcSwitchHook, renderPcs, renderBlocked } from "./pcs.js";
 import { initWs, renderAll, connect } from "./ws.js";
@@ -55,6 +56,7 @@ initMedia({ clearPeek });
 initAlerts();
 initActions();
 initDiscord();
+initTeams();
 initApprovals();
 initWs();
 
@@ -63,6 +65,7 @@ startClock(() => {
   tickMedia();
   tickPower();
   tickApprovals();
+  tickTeams();
   if (++secN % 15 === 0) renderClip();
 });
 

@@ -56,13 +56,73 @@
         <span class="secs"><span class="sd"><span class="slot" id="s1"></span><span class="slot" id="s2"></span></span><span class="ampm" id="ampm"></span></span>
       </div>
       <div class="date" id="date"></div>
-      <div class="strips off" id="strips" aria-label="PC stats">
-        <div class="sr cpu" id="srCpu"><span class="sk">CPU</span><span class="sv"><b id="cpu">–</b><small>%</small></span><canvas class="ss" id="cpuChart"></canvas><span class="sx" id="cpuSub"></span></div>
-        <div class="sr ram" id="srRam"><span class="sk">RAM</span><span class="sv"><b id="ram">–</b><small>%</small></span><canvas class="ss" id="ramChart"></canvas><span class="sx" id="ramS"></span></div>
-        <div class="sr gpu" id="srGpu" hidden><span class="sk">GPU</span><span class="sv"><b id="gpu">–</b><small>%</small></span><canvas class="ss" id="gpuChart"></canvas><span class="sx" id="gpuSub"></span></div>
-        <div class="sr net" id="srNet"><span class="sk">NET</span><span class="sv"><i class="arr dn">↓</i><b id="netDown">–</b></span><canvas class="ss" id="netChart"></canvas><span class="sx"><i class="arr upa">↑</i><span id="netUp">–</span></span></div>
-        <div class="sr net ipr" id="srIp" hidden><span class="sk">IP</span><button class="ipv" type="button" id="ip" title="Local IP address, tap to copy"></button><span class="sx" id="ping" title="Latency to 1.1.1.1"></span></div>
-        <div id="diskList" class="dlines"></div>
+      <div class="rightslot" id="rightSlot">
+        <div class="strips off" id="strips" aria-label="PC stats">
+          <div class="sr cpu" id="srCpu"><span class="sk">CPU</span><span class="sv"><b id="cpu">–</b><small>%</small></span><canvas class="ss" id="cpuChart"></canvas><span class="sx" id="cpuSub"></span></div>
+          <div class="sr ram" id="srRam"><span class="sk">RAM</span><span class="sv"><b id="ram">–</b><small>%</small></span><canvas class="ss" id="ramChart"></canvas><span class="sx" id="ramS"></span></div>
+          <div class="sr gpu" id="srGpu" hidden><span class="sk">GPU</span><span class="sv"><b id="gpu">–</b><small>%</small></span><canvas class="ss" id="gpuChart"></canvas><span class="sx" id="gpuSub"></span></div>
+          <div class="sr net" id="srNet"><span class="sk">NET</span><span class="sv"><i class="arr dn">↓</i><b id="netDown">–</b></span><canvas class="ss" id="netChart"></canvas><span class="sx"><i class="arr upa">↑</i><span id="netUp">–</span></span></div>
+          <div class="sr net ipr" id="srIp" hidden><span class="sk">IP</span><button class="ipv" type="button" id="ip" title="Local IP address, tap to copy"></button><span class="sx" id="ping" title="Latency to 1.1.1.1"></span></div>
+          <div id="diskList" class="dlines"></div>
+        </div>
+
+        <div class="teams-panel" id="teamsPanel" aria-live="polite" aria-hidden="true">
+          <div class="tmhead">
+            <span class="tmbadge">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.5 6.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM13.5 5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM22 8h-4.5a.5.5 0 0 0-.5.5v6a3 3 0 0 0 6 0V9a1 1 0 0 0-1-1Zm-6-1.5H8a1 1 0 0 0-1 1V14a5 5 0 0 0 10 0V7.5a1 1 0 0 0-1-1Z"/><path d="M2 7h9v9H2z" fill="currentColor" opacity=".88"/></svg>
+              <span id="tmBadgeTxt">Teams</span>
+            </span>
+            <span class="tmtime" id="tmTimer">00:00</span>
+            <span class="dot" id="tmDot"></span>
+          </div>
+          <div class="tmid">
+            <b id="tmTitle">Microsoft Teams</b>
+            <small id="tmSub"></small>
+          </div>
+          <div class="tmring" id="tmRing" hidden>
+            <div class="tmring-acts">
+              <button class="btn tmok" id="tmAnsAudio" type="button">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                Audio
+              </button>
+              <button class="btn tmvid" id="tmAnsVideo" type="button">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+                Video
+              </button>
+              <button class="btn danger" id="tmDecline" type="button">Decline</button>
+              <button class="btn" id="tmDismiss" type="button">Silence</button>
+            </div>
+          </div>
+          <div class="tmact" id="tmActive" hidden>
+            <div class="tmgrid">
+              <button class="btn tmbtn" id="tmMute" type="button" aria-pressed="false">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="tmMuteX" d="M4 4l16 16" hidden/></svg>
+                <span id="tmMuteLbl">Mute</span>
+              </button>
+              <button class="btn tmbtn" id="tmCam" type="button" aria-pressed="false">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+                <span id="tmCamLbl">Camera</span>
+              </button>
+              <button class="btn tmbtn" id="tmShare" type="button">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 14V8m0 0-3 3m3-3 3 3M8 21h8"/></svg>
+                <span>Share</span>
+              </button>
+              <button class="btn tmbtn" id="tmHand" type="button" aria-pressed="false">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+                <span id="tmHandLbl">Raise Hand</span>
+              </button>
+              <button class="btn tmbtn" id="tmSysMute" type="button" aria-pressed="false" hidden>
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                <span id="tmSysMuteLbl">PC Mic</span>
+              </button>
+              <button class="btn tmbtn" id="tmFocus" type="button">
+                <svg class="i" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 15 15 9m0 0h-5m5 0v5"/></svg>
+                <span>Focus PC</span>
+              </button>
+            </div>
+            <button class="btn danger tmleave" id="tmLeave" type="button">Leave call</button>
+          </div>
+        </div>
       </div>
     </section>
     </div>

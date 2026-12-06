@@ -79,6 +79,9 @@ export class Hub extends DurableObject {
         case "discord":
           this.broadcast({ type: "discord", pc, ...sanitizeDiscord(msg) });
           break;
+        case "teams":
+          this.broadcast({ type: "teams", pc, ...sanitizeTeams(msg) });
+          break;
         case "discord-token": {
           const tok = await exchangeDiscordToken(this.env, msg);
           this.send(ws, { type: "discord-token", ...tok });
@@ -244,7 +247,22 @@ function sanitizeInfo(info) {
   const caps = info.caps && typeof info.caps === "object" ? info.caps : {};
   return {
     host: str(info.host, 80), os: str(info.os, 80), user: str(info.user, 80), ip: str(info.ip, 45),
-    power: !!info.power, caps: { media: !!caps.media, audio: !!caps.audio, clip: !!caps.clip, discord: !!caps.discord }, actions,
+    power: !!info.power, caps: { media: !!caps.media, audio: !!caps.audio, clip: !!caps.clip, discord: !!caps.discord, teams: !!caps.teams }, actions,
+  };
+}
+
+function sanitizeTeams(msg) {
+  const st = msg.state === "ringing" || msg.state === "inCall" ? msg.state : "idle";
+  return {
+    running: !!msg.running,
+    state: st,
+    title: str(msg.title, 120),
+    caller: str(msg.caller, 80),
+    muted: !!msg.muted,
+    cam: !!msg.cam,
+    hand: !!msg.hand,
+    sysMute: msg.sysMute == null ? null : !!msg.sysMute,
+    since: num(msg.since),
   };
 }
 

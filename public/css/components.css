@@ -1,7 +1,208 @@
-/* ---------- stat rows under the clock ---------- */
-.strips {
+/* ---------- stat rows & Teams right-slot swap under/beside the clock ---------- */
+.rightslot {
+  display: grid;
+  align-items: start;
   margin-top: 16px;
-  border-top: 1px solid var(--hair)
+  min-width: 0
+}
+
+.rightslot>.strips,
+.rightslot>.teams-panel {
+  grid-area: 1/1;
+  min-width: 0
+}
+
+.strips {
+  margin-top: 0;
+  border-top: 1px solid var(--hair);
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition: opacity .34s var(--ease), transform .34s var(--ease), visibility 0s linear 0s
+}
+
+.clockbox.has-teams .strips {
+  opacity: 0;
+  transform: translateX(-18px) scale(.97);
+  pointer-events: none;
+  visibility: hidden;
+  max-height: 0;
+  overflow: hidden;
+  border-top-color: transparent;
+  transition: opacity .28s var(--ease), transform .28s var(--ease), visibility 0s linear .28s
+}
+
+.teams-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  opacity: 0;
+  transform: translateX(18px) scale(.97);
+  pointer-events: none;
+  visibility: hidden;
+  max-height: 0;
+  overflow: hidden;
+  transition: opacity .28s var(--ease), transform .28s var(--ease), visibility 0s linear .28s
+}
+
+.clockbox.has-teams .teams-panel {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  visibility: visible;
+  max-height: 520px;
+  overflow: visible;
+  transition: opacity .36s var(--ease) .08s, transform .36s var(--ease) .08s, visibility 0s linear 0s
+}
+
+.teams-panel.ringing {
+  border-color: color-mix(in srgb, var(--orange) 65%, transparent);
+  background: color-mix(in srgb, var(--orange) 8%, var(--surface));
+  animation: teamsAlarm 1.15s ease-in-out infinite
+}
+
+@keyframes teamsAlarm {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--orange) 36%, transparent)
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--orange) 0%, transparent)
+  }
+}
+
+.tmhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0
+}
+
+.tmbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: color-mix(in srgb, #6264a7 22%, transparent);
+  color: #a6a8e8;
+  border: 1px solid color-mix(in srgb, #6264a7 42%, transparent);
+  font: 600 11.5px/1 var(--sans);
+  letter-spacing: .01em
+}
+
+.teams-panel.ringing .tmbadge {
+  background: color-mix(in srgb, var(--orange) 22%, transparent);
+  color: var(--orange);
+  border-color: color-mix(in srgb, var(--orange) 50%, transparent)
+}
+
+.tmtime {
+  margin-left: auto;
+  font: 500 12px var(--mono);
+  color: var(--mute);
+  font-feature-settings: "tnum" 1
+}
+
+.dot.ring {
+  background: var(--orange);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--orange) 28%, transparent);
+  animation: pulseOrange .9s ease-in-out infinite
+}
+
+.tmid {
+  min-width: 0
+}
+
+.tmid b {
+  display: block;
+  font: 600 16px/1.25 var(--sans);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap
+}
+
+.tmid small {
+  display: block;
+  margin-top: 2px;
+  font: 400 12.5px var(--sans);
+  color: var(--mute)
+}
+
+.tmring-acts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px
+}
+
+.tmring-acts .btn {
+  min-height: 46px;
+  font-weight: 600
+}
+
+.btn.tmok {
+  background: var(--ok);
+  border-color: transparent;
+  color: #050609
+}
+
+.btn.tmvid {
+  background: var(--acc);
+  border-color: transparent;
+  color: #050609
+}
+
+.tmact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px
+}
+
+.tmgrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px
+}
+
+.tmbtn {
+  flex-direction: column;
+  gap: 5px;
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 13px;
+  font: 500 11.5px/1.15 var(--sans)
+}
+
+.tmbtn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--bad) 18%, var(--surface2));
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  color: var(--bad)
+}
+
+.tmbtn[aria-pressed="true"] .i {
+  color: var(--bad)
+}
+
+#tmCam[aria-pressed="true"],
+#tmHand[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--acc) 20%, var(--surface2));
+  border-color: color-mix(in srgb, var(--acc) 45%, transparent);
+  color: var(--acc-text)
+}
+
+#tmCam[aria-pressed="true"] .i,
+#tmHand[aria-pressed="true"] .i {
+  color: var(--acc-text)
+}
+
+.tmleave {
+  width: 100%;
+  min-height: 42px;
+  font-weight: 600
 }
 
 .sr {

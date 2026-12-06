@@ -40,6 +40,13 @@ export function goTo(p, smooth = true) {
   setPage(p);
 }
 
+export function focusClockPage() {
+  hooks.clearPeek();
+  state.homeSec = null;
+  goTo("home", !reduced);
+  $("p-home").scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+}
+
 let navLock = 0;
 
 export function placeClock() {

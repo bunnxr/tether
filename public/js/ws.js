@@ -5,6 +5,7 @@ import { renderMedia, highlightNewTrack, showTrackPopup } from "./media.js";
 import { renderNotifs, isViewingAlerts, updateBadge, alertUser, peekView, highlightNotif } from "./alerts.js";
 import { renderActions, renderPower, renderClip, renderProcs } from "./actions.js";
 import { renderDiscord } from "./discord.js";
+import { onTeamsMessage, renderTeams } from "./teams.js";
 import { pushApproval, removeApproval, clearPcApprovals, syncSnapshotApprovals } from "./approvals.js";
 import { renderPcs, renderBlocked } from "./pcs.js";
 
@@ -15,6 +16,7 @@ export function renderAll() {
   renderMedia();
   renderActions();
   renderDiscord();
+  renderTeams();
   renderPower();
   renderClip();
   renderProcs();
@@ -45,7 +47,7 @@ function handle(m) {
       break;
     case "pc-removed":
       state.blocked = new Set(m.blocked || []);
-      pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc); discords.delete(m.pc);
+      pcs.delete(m.pc); hist.delete(m.pc); media.delete(m.pc); clips.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); teamsMap.delete(m.pc);
       clearPcApprovals(m.pc);
       if (state.current === m.pc) state.current = "";
       renderPcs(); renderAll(); renderBlocked();
@@ -59,7 +61,7 @@ function handle(m) {
       if (state.blocked.has(m.pc)) break;
       const p = pcs.get(m.pc) || {};
       p.online = m.online; if (m.info) p.info = m.info;
-      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); clearPcApprovals(m.pc); }
+      if (!m.online) { p.stats = null; media.delete(m.pc); power.delete(m.pc); discords.delete(m.pc); teamsMap.delete(m.pc); clearPcApprovals(m.pc); }
       pcs.set(m.pc, p);
       renderPcs(); renderAll();
       break;
@@ -108,6 +110,10 @@ function handle(m) {
       if (state.blocked.has(m.pc)) break;
       discords.set(m.pc, m);
       if (m.pc === state.current) renderDiscord();
+      break;
+    case "teams":
+      if (state.blocked.has(m.pc)) break;
+      onTeamsMessage(m);
       break;
     case "notif":
       state.notifs.push(m.n); if (state.notifs.length > 50) state.notifs.shift();

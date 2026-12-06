@@ -39,6 +39,7 @@ export const media = new Map();     // pc -> { np, vol, mute, mic, at }
 export const clips = new Map();     // pc -> { text, at }
 export const power = new Map();     // pc -> pending { kind, at } | null
 export const discords = new Map();  // pc -> { connected, authed, status, channel, members, voice }
+export const teamsMap = new Map();  // pc -> { running, state, title, caller, muted, cam, hand, sysMute, since }
 export const lastTrack = new Map(); // pc -> last seen track key for detecting song changes
 
 export const state = {

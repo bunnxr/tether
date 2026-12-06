@@ -772,9 +772,13 @@ body {
     transition: transform .38s var(--ease)
   }
 
-  .clockslot .strips {
+  .clockslot .rightslot {
     grid-area: strips;
     align-self: center;
+    margin-top: 0
+  }
+
+  .clockslot .strips {
     margin-top: 0
   }
 
@@ -806,12 +810,30 @@ body {
     font-size: clamp(80px, min(15.5vw, 42vh), 210px)
   }
 
+  .clockslot .rightslot {
+    align-self: stretch;
+    align-items: center
+  }
+
   .clockslot .strips {
     align-self: stretch;
     display: flex;
     flex-direction: column;
     justify-content: center;
     border-top: 0
+  }
+
+  .clockslot .teams-panel {
+    padding: 12px 14px;
+    gap: 10px
+  }
+
+  .clockslot .tmbtn {
+    min-height: 46px
+  }
+
+  .clockslot .tmleave {
+    min-height: 38px
   }
 
   .clockslot .dlines {
