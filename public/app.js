@@ -7,12 +7,12 @@
   // ---------- settings: kept in this browser only (localStorage may be unavailable) ----------
   const defaults = { vib: true, snd: true, flash: true, wake: true, pc: "", h24: true, theme: "dark", split: 50 };
   let cfg = { ...defaults };
-  try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch {}
-  const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch {} };
+  try { cfg = { ...defaults, ...JSON.parse(localStorage.getItem("pcpanel") || "{}") }; } catch { }
+  const save = () => { try { localStorage.setItem("pcpanel", JSON.stringify(cfg)); } catch { } };
   // what was last synced per PC, so Sync knows which side changed since
   let clipSync = {};
-  try { clipSync = JSON.parse(localStorage.getItem("tether-clip") || "{}"); } catch {}
-  const saveClipSync = () => { try { localStorage.setItem("tether-clip", JSON.stringify(clipSync)); } catch {} };
+  try { clipSync = JSON.parse(localStorage.getItem("tether-clip") || "{}"); } catch { }
+  const saveClipSync = () => { try { localStorage.setItem("tether-clip", JSON.stringify(clipSync)); } catch { } };
 
   // ---------- state ----------
   const pcs = new Map();     // pc -> { online, info, stats }
@@ -32,7 +32,7 @@
   function applyTheme() {
     document.documentElement.dataset.theme = cfg.theme;
     $("themeColor").content = { dark: "#050609", oled: "#000000", light: "#f4f5f9" }[cfg.theme] || "#050609";
-    requestAnimationFrame(drawCharts);
+    requestAnimationFrame(() => { drawCharts(); startWave(); });
   }
 
   // ---------- clock: every digit rolls when it changes ----------
@@ -73,8 +73,8 @@
   // ---------- audio / wake lock ----------
   let audioCtx = null, wakeLock = null;
   function unlock() {
-    if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
-    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch { }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => { });
     if (cfg.wake && !wakeLock) wake(true);
   }
   document.addEventListener("pointerdown", unlock, { capture: true });
@@ -142,7 +142,7 @@
   function send(obj) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; } toast("Not connected to the server", "err"); return false; }
   const cmd = (name, extra) => send({ type: "cmd", pc: current, cmd: name, ...extra });
   function setConn(on) { $("srvDot").classList.toggle("on", on); $("srvTxt").textContent = on ? "live" : "reconnecting"; }
-  $("reconn").onclick = () => { try { ws.close(); } catch {} };
+  $("reconn").onclick = () => { try { ws.close(); } catch { } };
 
   function handle(m) {
     switch (m.type) {
@@ -406,11 +406,12 @@
     startWave();
   }
 
-  // ---------- wavy progress line (like One UI 7) ----------
-  // Played part: a sine wave in the accent colour ending in a dot; the rest: a flat, dim line.
-  // The wave scrolls while playing and eases flat when paused. Drawn on a canvas, one loop at a time,
-  // and only while the player is on screen.
-  let waveRaf = 0, waveAmp = 0, wavePhase = 0, waveLast = 0;
+  // ---------- One UI-style wavy progress bar ----------
+  // Sleek low-amplitude sine wave with smoothstep ends, symmetric gaps around a rounded vertical pill
+  // thumb, and a flat unplayed track. Scrolls gently while playing and eases flat when paused or scrubbing.
+  const WAVE_PAD = 6;
+  const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  let waveRaf = 0, waveAmp = 0, wavePhase = 0, waveLast = 0, scrubEase = 0;
   function startWave() { if (!waveRaf) { waveLast = performance.now(); waveRaf = requestAnimationFrame(drawWave); } }
   function drawWave(now) {
     waveRaf = 0;
@@ -422,415 +423,461 @@
     const ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const dt = Math.min(64, now - waveLast) / 1000; waveLast = now;
-    const target = np.playing && !reduced ? 1 : 0;
-    waveAmp += (target - waveAmp) * Math.min(1, dt * 6);          // ease in / out over ~0.3 s
-    if (np.playing && !reduced) wavePhase += dt * 5.5;            // scroll speed
-    const pad = 7, mid = h / 2, line = Math.max(3, h * 0.14);
-    const x = pad + (w - pad * 2) * Math.min(1, (scrub != null ? scrub : npPos(st, np)) / np.dur);
-    const amp = (h / 2 - line - 2) * waveAmp, wl = Math.max(22, h * 1.15);
+
+    const dt = Math.min(64, Math.max(0, now - waveLast)) / 1000; waveLast = now;
+    const targetAmp = np.playing && scrub == null && !reduced ? 1 : 0;
+    const targetScrub = scrub != null ? 1 : 0;
+    waveAmp += (targetAmp - waveAmp) * (1 - Math.exp(-dt * 9));
+    scrubEase += (targetScrub - scrubEase) * (1 - Math.exp(-dt * 14));
+    if (np.playing && scrub == null && !reduced) wavePhase += dt * 3.2;
+
+    const mid = h / 2;
+    const line = Math.max(2.6, Math.min(3.4, h * 0.115));
+    const trackLine = Math.max(2.2, line * 0.84);
+    const maxAmp = Math.min(3.1, Math.max(2.2, h * 0.105));
+    const wl = Math.max(38, Math.min(48, h * 1.5));
+
+    const ratio = Math.min(1, Math.max(0, (scrub != null ? scrub : npPos(st, np)) / np.dur));
+    const x = WAVE_PAD + (w - WAVE_PAD * 2) * ratio;
+
+    const pillW = line * (1.15 + 0.35 * scrubEase);
+    const pillH = Math.min(h - 4, 13 + 5 * scrubEase);
+    const gap = pillW / 2 + 4.5;
+
     const acc = varOf(document.body, "--acc-text"), track = varOf(document.body, "--track");
-    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = line;
-    // remaining: flat
-    if (x < w - pad) { ctx.strokeStyle = track; ctx.beginPath(); ctx.moveTo(x + line, mid); ctx.lineTo(w - pad, mid); ctx.stroke(); }
-    // played: wave that settles to the line right before the dot
-    ctx.strokeStyle = acc; ctx.beginPath();
-    for (let px = pad; px <= x; px += 1.5) {
-      const fade = Math.min(1, (x - px) / (wl * 0.5));
-      const y = mid + Math.sin((px / wl) * Math.PI * 2 - wavePhase) * amp * fade;
-      px === pad ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
-    }
-    ctx.lineTo(x, mid); ctx.stroke();
-    // the dot
-    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x, mid, line * (scrub != null ? 2.6 : 1.9), 0, Math.PI * 2); ctx.fill();
-    if (np.playing || waveAmp > 0.01 || scrub != null) waveRaf = requestAnimationFrame(drawWave);
-  }
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
 
-  // Seeking: drag along the wave (or tap a spot). The dot and the time follow the finger; the jump is
-  // sent when you let go. Needs the media session on the PC (Windows PowerShell 5.1).
-  let scrub = null;   // seconds being dragged to, or null
-  const waveEl = $("npWave");
-  function scrubAt(e) {
-    const st = media.get(current), np = st && st.np;
-    if (!np || !(np.dur > 0)) return null;
-    const r = waveEl.getBoundingClientRect(), pad = 7;
-    return Math.min(1, Math.max(0, (e.clientX - r.left - pad) / (r.width - pad * 2))) * np.dur;
-  }
-  waveEl.addEventListener("pointerdown", (e) => {
-    if (!caps().media) { toast("Seeking needs Windows PowerShell 5.1 on the PC", "err"); return; }
-    const t = scrubAt(e); if (t == null) return;
-    scrub = t; $("npPos").textContent = fmtT(t);
-    waveEl.setPointerCapture(e.pointerId); startWave(); e.preventDefault();
-  });
-  waveEl.addEventListener("pointermove", (e) => {
-    if (scrub == null) return;
-    const t = scrubAt(e); if (t == null) return;
-    scrub = t; $("npPos").textContent = fmtT(t);
-  });
-  function endScrub(go) {
-    if (scrub == null) return;
-    const t = scrub; scrub = null;
-    if (go && cmd("media", { action: "seek", value: Math.round(t * 10) / 10 })) {
-      const st = media.get(current);
-      if (st && st.np) { st.np.pos = t; st.at = performance.now(); }
-    }
-    tickMedia();
-  }
-  waveEl.addEventListener("pointerup", () => endScrub(true));
-  waveEl.addEventListener("pointercancel", () => endScrub(false));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) startWave(); });
-  document.querySelectorAll("[data-media]").forEach((b) => b.onclick = () => {
-    const a = b.dataset.media;
-    if (!cmd("media", { action: a })) return;
-    const st = media.get(current);
-    if (a === "toggle" && st && st.np) { st.np.playing = !st.np.playing; st.np.pos += (performance.now() - st.at) / 1000 * (st.np.playing ? 0 : 1); st.at = performance.now(); renderMedia(); }
-  });
-  $("volR").addEventListener("input", (e) => {
-    const v = Number(e.target.value);
-    volDrag = Date.now(); setVolUi(v); volPending = v;
-    if (Date.now() - volSendT > 120) { volSendT = Date.now(); cmd("volume", { value: v }); volPending = null; }
-  });
-  $("volR").addEventListener("change", (e) => {
-    const v = Number(e.target.value);
-    cmd("volume", { value: v }); volPending = null;
-    const st = media.get(current); if (st) { st.vol = v; if (v > 0) st.mute = false; }
-    setTimeout(() => { volDrag = 0; }, 900);
-  });
-  $("muteBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mute = !st.mute; cmd("mute", { on: st.mute }); renderMedia(); };
-  $("micBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mic = !st.mic; cmd("micmute", { on: st.mic }); renderMedia(); };
+      // unplayed track
+      const trackStart = x + gap;
+      if (trackStart < w - WAVE_PAD) {
+        ctx.strokeStyle = track; ctx.lineWidth = trackLine;
+        ctx.beginPath(); ctx.moveTo(trackStart, mid); ctx.lineTo(w - WAVE_PAD, mid); ctx.stroke();
+      }
 
-  // ---------- launch ----------
-  function renderActions() {
-    const box = $("actions"); box.replaceChildren();
-    const p = cur();
-    if (!p || !p.online) { box.append(el("div", "empty", p ? "This PC is offline" : "Select an online PC")); return; }
-    const acts = (p.info && p.info.actions) || [];
-    if (!acts.length) { box.append(el("div", "empty", "No launch buttons in the agent's config")); return; }
-    // columns that fill the grid evenly (used on sideways phones): 6 buttons = 3 x 2, 8 = 4 x 2
-    box.style.setProperty("--cols", acts.length <= 4 ? acts.length : Math.min(5, Math.ceil(acts.length / 2)));
-    for (const a of acts) {
-      const b = el("button", "act"); b.type = "button";
-      const st = el("span", "st", "Open");
-      b.append(el("span", "l", a.label || a.id), st);
-      b.addEventListener("pointerdown", (e) => {
-        const r = b.getBoundingClientRect();
-        b.style.setProperty("--x", (e.clientX - r.left) + "px"); b.style.setProperty("--y", (e.clientY - r.top) + "px");
-      });
-      b.onclick = () => {
-        if (!cmd("launch", { id: a.id })) return;
-        b.classList.add("fire", "sent"); st.textContent = "Sent";
-        requestAnimationFrame(() => requestAnimationFrame(() => b.classList.remove("fire")));
-        clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("sent"); st.textContent = "Open"; }, 1600);
-      };
-      box.append(b);
-    }
-  }
-
-  // ---------- power ----------
-  function renderPower() {
-    const p = cur();
-    $("powerWrap").hidden = !(p && p.online);
-    if (!p || !p.online) return;
-    const allowed = !!(p.info && p.info.power);
-    $("pgrid").hidden = !allowed; $("poff").hidden = allowed;
-    tickPower();
-  }
-  function tickPower() {
-    const pend = power.get(current);
-    const left = pend ? Math.ceil((pend.at - Date.now()) / 1000) : 0;
-    $("pend").hidden = !pend || left < -5;
-    if (pend) $("pendTxt").textContent = left > 0 ? `${pend.kind === "restart" ? "Restarting" : "Shutting down"} in ${left} s` : (pend.kind === "restart" ? "Restarting…" : "Shutting down…");
-  }
-  document.querySelectorAll("[data-power]").forEach((b) => b.onclick = () => {
-    const go = () => cmd("power", { action: b.dataset.power });
-    if (b.dataset.confirm) armTap(b, go); else go();
-  });
-
-  // ---------- clipboard sync ----------
-  function relTime(ms) {
-    if (!ms) return "";
-    const s = (Date.now() - ms) / 1000;
-    if (s < 45) return "just now"; if (s < 90) return "a minute ago";
-    if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
-    return new Date(ms).toLocaleDateString();
-  }
-  function renderClip() {
-    const p = cur(), c = caps();
-    const show = !!(p && p.online && c.clip);
-    $("clipWrap").hidden = !show;
-    if (!show) return;
-    const cl = clips.get(current);
-    const box = $("clipText");
-    const txt = cl ? cl.text : "";
-    box.textContent = txt || (cl ? "Empty, or not text" : "Waiting for the PC…");
-    box.classList.toggle("none", !txt);
-    $("clipMeta").textContent = cl && cl.at ? "copied " + relTime(cl.at) : "";
-  }
-  const markSynced = (text) => { clipSync[current] = text; saveClipSync(); $("clipBoth").hidden = true; };
-  async function readPhone() {
-    if (!navigator.clipboard || !navigator.clipboard.readText) return null;
-    try { return await navigator.clipboard.readText(); } catch { return null; }
-  }
-  async function toPhone(text) {
-    try { await navigator.clipboard.writeText(text); markSynced(text); toast("PC clipboard copied to this phone", "ok"); return true; }
-    catch { toast("The browser blocked it. Tap “PC → phone” to finish.", "err"); return false; }
-  }
-  function toPc(text) { if (cmd("clip-set", { text })) markSynced(text); }
-  let choice = null;
-  $("clipSync").onclick = async () => {
-    const cl = clips.get(current);
-    const pcText = cl ? cl.text : null;
-    const phone = await readPhone();
-    const last = clipSync[current];
-    if (phone === null && pcText === null) { toast("Couldn't read either clipboard", "err"); return; }
-    if (phone !== null && phone === pcText) { markSynced(phone); toast("Already in sync", "ok"); return; }
-    const phoneNew = phone !== null && phone !== "" && phone !== last;
-    const pcNew = pcText !== null && pcText !== "" && pcText !== last;
-    if (phoneNew && !pcNew) return toPc(phone);
-    if (pcNew && !phoneNew) return toPhone(pcText);
-    if (phoneNew && pcNew) { choice = { phone, pc: pcText }; $("clipBoth").hidden = false; return; }
-    if (phone === null) { toast("Allow clipboard access in the browser so Tether can read the phone's clipboard", "err"); return; }
-    toast("Nothing new to sync");
-  };
-  $("keepPhone").onclick = () => { if (choice) toPc(choice.phone); };
-  $("keepPc").onclick = () => { if (choice) toPhone(choice.pc); };
-  $("clipToPhone").onclick = () => { const cl = clips.get(current); if (!cl || !cl.text) { toast("The PC clipboard is empty", "err"); return; } toPhone(cl.text); };
-  $("clipToPc").onclick = async () => {
-    const phone = await readPhone();
-    if (phone === null) { toast("Allow clipboard access in the browser to read the phone's clipboard", "err"); return; }
-    if (!phone) { toast("The phone clipboard is empty", "err"); return; }
-    toPc(phone);
-  };
-
-  // ---------- processes ----------
-  const armed = new Set();
-  function renderProcs() {
-    const box = $("procs");
-    const p = cur(), s = p && p.online && p.stats;
-    if (!s || !s.procs) { box.replaceChildren(el("div", "empty", p && !p.online ? "This PC is offline" : "No data yet")); return; }
-    const q = $("q").value.trim().toLowerCase();
-    let list = s.procs.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.pid) === q);
-    list.sort(sortBy === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b[sortBy] - a[sortBy]);
-    list = list.slice(0, 150);
-    if (!list.length) { box.replaceChildren(el("div", "empty", "No matching process")); return; }
-    const frag = document.createDocumentFragment();
-    for (const x of list) {
-      const r = el("div", "prow");
-      const n = el("div", "n", x.name); n.append(el("small", null, x.pid));
-      const c = el("div", "c", x.cpu.toFixed(1) + "%"); c.style.setProperty("--w", Math.min(100, x.cpu) + "%");
-      const end = el("button", "btn sm danger", "End"); end.type = "button";
-      end.onclick = () => {
-        if (!end.classList.contains("armed")) {
-          end.classList.add("armed"); end.textContent = "Sure?";
-          armed.add(x.pid);
-          setTimeout(() => { armed.delete(x.pid); end.classList.remove("armed"); end.textContent = "End"; }, 3000);
-          return;
+      // played wave
+      const playEnd = x - gap;
+      if (playEnd > WAVE_PAD) {
+        const span = playEnd - WAVE_PAD;
+        const amp = maxAmp * waveAmp * Math.min(1, span / 24);
+        ctx.strokeStyle = acc; ctx.lineWidth = line;
+        ctx.beginPath();
+        if (amp < 0.08) {
+          ctx.moveTo(WAVE_PAD, mid); ctx.lineTo(playEnd, mid);
+        } else {
+          const fadeIn = Math.min(16, span * 0.35), fadeOut = Math.min(20, span * 0.45);
+          for (let px = WAVE_PAD; px <= playEnd; px += 0.75) {
+            const env = smoothstep((px - WAVE_PAD) / fadeIn) * smoothstep((playEnd - px) / fadeOut);
+            const y = mid + Math.sin((px / wl) * Math.PI * 2 - wavePhase) * amp * env;
+            px === WAVE_PAD ? ctx.moveTo(px, y) : ctx.lineTo(px, y);
+          }
+          ctx.lineTo(playEnd, mid);
         }
-        armed.delete(x.pid);
-        cmd("kill", { pid: x.pid, name: x.name });
-      };
-      if (armed.has(x.pid)) { end.classList.add("armed"); end.textContent = "Sure?"; }
-      r.append(n, c, el("div", "m", x.mem < 1024 ? Math.round(x.mem) + " MB" : (x.mem / 1024).toFixed(1) + " GB"), end);
-      frag.append(r);
+        ctx.stroke();
+      }
+
+      // soft drag halo + vertical capsule thumb
+      if (scrubEase > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = 0.16 * scrubEase;
+        ctx.fillStyle = acc;
+        ctx.beginPath(); ctx.arc(x, mid, pillH * 0.72, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      const half = Math.max(0, (pillH - pillW) / 2);
+      ctx.strokeStyle = acc; ctx.lineWidth = pillW;
+      ctx.beginPath(); ctx.moveTo(x, mid - half); ctx.lineTo(x, mid + half); ctx.stroke();
+
+      if (np.playing || Math.abs(waveAmp - targetAmp) > 0.005 || Math.abs(scrubEase - targetScrub) > 0.005 || scrub != null) {
+        waveRaf = requestAnimationFrame(drawWave);
+      }
     }
-    box.replaceChildren(frag);
-  }
-  $("q").oninput = renderProcs;
 
-  // ---------- notifications ----------
-  function notifEl(n) {
-    const d = el("div", "notif");
-    const app = n.app || "App";
-    const body = el("div");
-    const meta = el("div", "nm");
-    const left = el("span"); left.append(el("span", "app", app), document.createTextNode(pcs.size > 1 && n.pc ? "  · " + n.pc : ""));
-    meta.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], timeOpts())));
-    body.append(meta);
-    if (n.title) body.append(el("div", "t", n.title));
-    if (n.body) body.append(el("div", "b", n.body));
-    d.append(el("div", "av", app.trim().charAt(0).toUpperCase() || "•"), body);
-    return d;
-  }
-  function renderNotifs() {
-    const rev = [...notifs].reverse();
-    $("homeNotifs").replaceChildren(...(rev.length ? rev.slice(0, 4).map(notifEl) : [el("div", "empty", "Nothing yet")]));
-    $("allNotifs").replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No alerts")]));
-  }
-  function updateBadge() { const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread; }
-  $("clearN").onclick = () => send({ type: "clear-notifs" });
-
-  // ---------- once a second ----------
-  let secN = 0;
-  function everySecond() {
-    tickMedia(); tickPower();
-    if (++secN % 15 === 0) renderClip();
-  }
-
-  // ---------- pages: swipe or tap a tab ----------
-  // The pages sit side by side in #pager and snap; the tab bar follows the swipe, and tapping a tab
-  // slides to its page. Order: Home, Alerts, Processes, Settings & PCs.
-  const PAGES = ["home", "notifs", "procs", "settings"];
-  const pager = $("pager");
-  let navLock = 0;
-  function setPage(p) {
-    if (page === p) return;
-    page = p;
-    document.body.dataset.page = p;
-    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.p === p));
-    if (p === "notifs") { unread = 0; updateBadge(); }
-    if (p === "procs") renderProcs(); else $("q").blur();
-    if (p === "home") requestAnimationFrame(drawCharts);
-    requestAnimationFrame(paintAllSegs);
-  }
-  function goTo(p, smooth = true) {
-    const i = PAGES.indexOf(p);
-    if (i < 0) return;
-    navLock = Date.now() + 700;   // ignore the pages passed on the way
-    pager.scrollTo({ left: i * pager.clientWidth, behavior: smooth && !reduced ? "smooth" : "auto" });
-    setPage(p);
-  }
-  document.querySelectorAll("nav button").forEach((b) => b.onclick = () => goTo(b.dataset.p));
-  pager.addEventListener("scroll", () => {
-    if (Date.now() < navLock) return;
-    const p = PAGES[Math.round(pager.scrollLeft / pager.clientWidth)];
-    if (p) setPage(p);
-  }, { passive: true });
-
-  // the clock + stats sit in the sidebar on tablets (wide and tall) and at the top of Home on phones
-  const wide = matchMedia("(orientation: landscape) and (min-width: 600px) and (min-height: 501px)");
-  function placeClock() {
-    const box = document.querySelector(".clockbox");
-    const target = wide.matches ? $("sideClock") : $("clockSlot");
-    if (box.parentElement !== target) { target.append(box); requestAnimationFrame(drawCharts); }
-  }
-  wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
-  placeClock();
-  const sideways = matchMedia("(orientation: landscape) and (max-height: 500px)");
-  // Home snaps one full-screen section at a time on sideways phones, with Now playing ABOVE the clock:
-  // the page opens on the clock, swipe down for the player, swipe up for Launch and the rest.
-  // The section showing is remembered as an element (not a position number), so the player
-  // appearing or disappearing above the clock, or a rotation, never moves you off it.
-  const homePage = $("p-home");
-  // in screen order (sideways reorders them with CSS, so sort by position, not by the page source)
-  const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")]
-    .filter((s) => !s.hidden && s.getClientRects().length && !(s.parentElement && s.parentElement.closest(".sect") && s.parentElement.closest(".sect").getClientRects().length))
-    .sort((x, y) => x.offsetTop - y.offsetTop);
-
-  // ---------- Now playing | Latest alerts divider (sideways phones) ----------
-  // Drag to give the player 30-70 % of the width; saved on this device. Double-tap: back to 50 / 50.
-  const duo = $("duo"), splitter = $("splitter");
-  const setSplit = (pct, keep) => {
-    cfg.split = Math.round(Math.min(70, Math.max(30, pct)));
-    duo.style.setProperty("--split", cfg.split + "%");
-    if (keep) save();
-  };
-  setSplit(cfg.split || 50);
-  let dragging = false;
-  splitter.addEventListener("pointerdown", (e) => { dragging = true; splitter.setPointerCapture(e.pointerId); splitter.classList.add("drag"); e.preventDefault(); });
-  splitter.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    const r = duo.getBoundingClientRect();
-    setSplit((e.clientX - r.left) / r.width * 100);
-  });
-  const endDrag = () => { if (!dragging) return; dragging = false; splitter.classList.remove("drag"); save(); };
-  splitter.addEventListener("pointerup", endDrag);
-  splitter.addEventListener("pointercancel", endDrag);
-  splitter.addEventListener("dblclick", () => setSplit(50, true));
-  let lastTap = 0;
-  splitter.addEventListener("touchend", () => { const t = Date.now(); if (t - lastTap < 320) setSplit(50, true); lastTap = t; });
-  splitter.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") { setSplit(cfg.split - 5, true); e.preventDefault(); }
-    if (e.key === "ArrowRight") { setSplit(cfg.split + 5, true); e.preventDefault(); }
-  });
-  let homeSec = null, trackPause = 0;   // null = the clock (the default screen)
-  homePage.addEventListener("scroll", () => {
-    if (Date.now() < trackPause) return;   // the browser re-snapping during a rotation
-    const top = homePage.scrollTop + 40;
-    let showing = null;
-    for (const s of homeSections()) if (s.offsetTop <= top) showing = s;
-    homeSec = showing;
-  }, { passive: true });
-
-  // Sideways phones: iOS reports the same safe margin on both sides, but the Dynamic Island / notch
-  // is only on the side the top of the phone points to. Keep the full margin there and a small one
-  // on the other side. If the browser doesn't say which way the phone is turned, keep both.
-  function fitSides() {
-    const r = document.documentElement.style;
-    r.removeProperty("--padL"); r.removeProperty("--padR");
-    const o = typeof window.orientation === "number" ? window.orientation : null;
-    if (!sideways.matches || (o !== 90 && o !== -90)) return;
-    r.setProperty(o === 90 ? "--padR" : "--padL", "24px");   // 90: top of the phone (island) on the left
-  }
-  // Runs whenever the page area really changes size (rotation, address bar), after the browser has
-  // laid out the new size, so the values are never the old orientation's.
-  function restoreHome() {
-    const clock = $("clockSlot");
-    const s = homeSec && !homeSec.hidden ? homeSec : clock;
-    trackPause = Math.max(trackPause, Date.now() + 250);
-    homePage.scrollTop = s === clock || sideways.matches ? s.offsetTop : s.offsetTop - 8;
-  }
-  function relayout() {
-    trackPause = Date.now() + 500;
-    fitSides();
-    pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth;
-    restoreHome();
-    setTimeout(restoreHome, 150);   // again after the browser's own re-snap
-    paintAllSegs(); drawCharts();
-  }
-  // Rotation / resize: both the window event and a size observer schedule it (whichever comes first;
-  // some browsers postpone one of them mid-rotation). Same size twice = nothing to do.
-  let lastSize = "";
-  function onResize() {
-    const size = pager.clientWidth + "x" + pager.clientHeight;
-    if (size === lastSize) return;
-    lastSize = size;
-    setTimeout(relayout, 60);
-  }
-  new ResizeObserver(onResize).observe(pager);
-  addEventListener("resize", onResize);
-  addEventListener("orientationchange", () => setTimeout(relayout, 300));
-
-  // ---------- segmented controls with a sliding pill ----------
-  function paintSeg(seg, value) {
-    let pill = seg.querySelector(".pill");
-    if (!pill) { pill = el("span", "pill"); seg.prepend(pill); }
-    let on = null;
-    seg.querySelectorAll("button").forEach((b) => { const yes = b.dataset.v === value; b.setAttribute("aria-pressed", String(yes)); if (yes) on = b; });
-    if (on && on.offsetWidth) {
-      const first = !pill.style.width;
-      if (first) pill.style.transition = "none";
-      pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`;
-      if (first) { void pill.offsetWidth; pill.style.transition = ""; }
+    // Seeking: drag along the wave (or tap a spot). The pill and the time follow the finger; the jump is
+    // sent when you let go. Needs the media session on the PC (Windows PowerShell 5.1).
+    let scrub = null;   // seconds being dragged to, or null
+    const waveEl = $("npWave");
+    function scrubAt(e) {
+      const st = media.get(current), np = st && st.np;
+      if (!np || !(np.dur > 0)) return null;
+      const r = waveEl.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (e.clientX - r.left - WAVE_PAD) / (r.width - WAVE_PAD * 2))) * np.dur;
     }
-  }
-  const segValue = (seg) => {
-    if (!seg.dataset.key) return sortBy;
-    const v = cfg[seg.dataset.key];
-    return typeof v === "boolean" ? (v ? "1" : "0") : String(v);
-  };
-  function paintAllSegs() { document.querySelectorAll(".seg").forEach((s) => paintSeg(s, segValue(s))); }
-  document.querySelectorAll(".seg").forEach((seg) => {
-    seg.addEventListener("click", (e) => {
-      const b = e.target.closest("button"); if (!b) return;
-      const key = seg.dataset.key;
-      if (key) {
-        cfg[key] = typeof defaults[key] === "boolean" ? b.dataset.v === "1" : b.dataset.v; save();
-        if (key === "wake") wake(cfg.wake);
-        if (key === "h24") { firstTick = true; tick(); renderNotifs(); renderStats(); }
-        if (key === "theme") applyTheme();
-      } else { sortBy = b.dataset.v; renderProcs(); }
-      paintSeg(seg, segValue(seg));
+    waveEl.addEventListener("pointerdown", (e) => {
+      if (!caps().media) { toast("Seeking needs Windows PowerShell 5.1 on the PC", "err"); return; }
+      const t = scrubAt(e); if (t == null) return;
+      scrub = t; $("npPos").textContent = fmtT(t);
+      waveEl.setPointerCapture(e.pointerId); startWave(); e.preventDefault();
     });
-  });
-  addEventListener("resize", paintAllSegs);
-  if (document.fonts) document.fonts.ready.then(() => { paintAllSegs(); drawCharts(); });
-  $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
+    waveEl.addEventListener("pointermove", (e) => {
+      if (scrub == null) return;
+      const t = scrubAt(e); if (t == null) return;
+      scrub = t; $("npPos").textContent = fmtT(t);
+    });
+    function endScrub(go) {
+      if (scrub == null) return;
+      const t = scrub; scrub = null;
+      if (go && cmd("media", { action: "seek", value: Math.round(t * 10) / 10 })) {
+        const st = media.get(current);
+        if (st && st.np) { st.np.pos = t; st.at = performance.now(); }
+      }
+      tickMedia();
+    }
+    waveEl.addEventListener("pointerup", () => endScrub(true));
+    waveEl.addEventListener("pointercancel", () => endScrub(false));
+    new ResizeObserver(() => startWave()).observe(waveEl);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) startWave(); });
+    document.querySelectorAll("[data-media]").forEach((b) => b.onclick = () => {
+      const a = b.dataset.media;
+      if (!cmd("media", { action: a })) return;
+      const st = media.get(current);
+      if (a === "toggle" && st && st.np) { st.np.playing = !st.np.playing; st.np.pos += (performance.now() - st.at) / 1000 * (st.np.playing ? 0 : 1); st.at = performance.now(); renderMedia(); }
+    });
+    $("volR").addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      volDrag = Date.now(); setVolUi(v); volPending = v;
+      if (Date.now() - volSendT > 120) { volSendT = Date.now(); cmd("volume", { value: v }); volPending = null; }
+    });
+    $("volR").addEventListener("change", (e) => {
+      const v = Number(e.target.value);
+      cmd("volume", { value: v }); volPending = null;
+      const st = media.get(current); if (st) { st.vol = v; if (v > 0) st.mute = false; }
+      setTimeout(() => { volDrag = 0; }, 900);
+    });
+    $("muteBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mute = !st.mute; cmd("mute", { on: st.mute }); renderMedia(); };
+    $("micBtn").onclick = () => { const st = media.get(current); if (!st) return; st.mic = !st.mic; cmd("micmute", { on: st.mic }); renderMedia(); };
 
-  // ---------- start ----------
-  applyTheme();
-  (function loop() { tick(); setTimeout(loop, 1000 - (Date.now() % 1000) + 8); })();
-  paintAllSegs();
-  renderNotifs(); renderBlocked(); renderPcs(); renderAll();
-  if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
-  connect();
-})();
+    // ---------- launch ----------
+    function renderActions() {
+      const box = $("actions"); box.replaceChildren();
+      const p = cur();
+      if (!p || !p.online) { box.append(el("div", "empty", p ? "This PC is offline" : "Select an online PC")); return; }
+      const acts = (p.info && p.info.actions) || [];
+      if (!acts.length) { box.append(el("div", "empty", "No launch buttons in the agent's config")); return; }
+      // columns that fill the grid evenly (used on sideways phones): 6 buttons = 3 x 2, 8 = 4 x 2
+      box.style.setProperty("--cols", acts.length <= 4 ? acts.length : Math.min(5, Math.ceil(acts.length / 2)));
+      for (const a of acts) {
+        const b = el("button", "act"); b.type = "button";
+        const st = el("span", "st", "Open");
+        b.append(el("span", "l", a.label || a.id), st);
+        b.addEventListener("pointerdown", (e) => {
+          const r = b.getBoundingClientRect();
+          b.style.setProperty("--x", (e.clientX - r.left) + "px"); b.style.setProperty("--y", (e.clientY - r.top) + "px");
+        });
+        b.onclick = () => {
+          if (!cmd("launch", { id: a.id })) return;
+          b.classList.add("fire", "sent"); st.textContent = "Sent";
+          requestAnimationFrame(() => requestAnimationFrame(() => b.classList.remove("fire")));
+          clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove("sent"); st.textContent = "Open"; }, 1600);
+        };
+        box.append(b);
+      }
+    }
+
+    // ---------- power ----------
+    function renderPower() {
+      const p = cur();
+      $("powerWrap").hidden = !(p && p.online);
+      if (!p || !p.online) return;
+      const allowed = !!(p.info && p.info.power);
+      $("pgrid").hidden = !allowed; $("poff").hidden = allowed;
+      tickPower();
+    }
+    function tickPower() {
+      const pend = power.get(current);
+      const left = pend ? Math.ceil((pend.at - Date.now()) / 1000) : 0;
+      $("pend").hidden = !pend || left < -5;
+      if (pend) $("pendTxt").textContent = left > 0 ? `${pend.kind === "restart" ? "Restarting" : "Shutting down"} in ${left} s` : (pend.kind === "restart" ? "Restarting…" : "Shutting down…");
+    }
+    document.querySelectorAll("[data-power]").forEach((b) => b.onclick = () => {
+      const go = () => cmd("power", { action: b.dataset.power });
+      if (b.dataset.confirm) armTap(b, go); else go();
+    });
+
+    // ---------- clipboard sync ----------
+    function relTime(ms) {
+      if (!ms) return "";
+      const s = (Date.now() - ms) / 1000;
+      if (s < 45) return "just now"; if (s < 90) return "a minute ago";
+      if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " h ago";
+      return new Date(ms).toLocaleDateString();
+    }
+    function renderClip() {
+      const p = cur(), c = caps();
+      const show = !!(p && p.online && c.clip);
+      $("clipWrap").hidden = !show;
+      if (!show) return;
+      const cl = clips.get(current);
+      const box = $("clipText");
+      const txt = cl ? cl.text : "";
+      box.textContent = txt || (cl ? "Empty, or not text" : "Waiting for the PC…");
+      box.classList.toggle("none", !txt);
+      $("clipMeta").textContent = cl && cl.at ? "copied " + relTime(cl.at) : "";
+    }
+    const markSynced = (text) => { clipSync[current] = text; saveClipSync(); $("clipBoth").hidden = true; };
+    async function readPhone() {
+      if (!navigator.clipboard || !navigator.clipboard.readText) return null;
+      try { return await navigator.clipboard.readText(); } catch { return null; }
+    }
+    async function toPhone(text) {
+      try { await navigator.clipboard.writeText(text); markSynced(text); toast("PC clipboard copied to this phone", "ok"); return true; }
+      catch { toast("The browser blocked it. Tap “PC → phone” to finish.", "err"); return false; }
+    }
+    function toPc(text) { if (cmd("clip-set", { text })) markSynced(text); }
+    let choice = null;
+    $("clipSync").onclick = async () => {
+      const cl = clips.get(current);
+      const pcText = cl ? cl.text : null;
+      const phone = await readPhone();
+      const last = clipSync[current];
+      if (phone === null && pcText === null) { toast("Couldn't read either clipboard", "err"); return; }
+      if (phone !== null && phone === pcText) { markSynced(phone); toast("Already in sync", "ok"); return; }
+      const phoneNew = phone !== null && phone !== "" && phone !== last;
+      const pcNew = pcText !== null && pcText !== "" && pcText !== last;
+      if (phoneNew && !pcNew) return toPc(phone);
+      if (pcNew && !phoneNew) return toPhone(pcText);
+      if (phoneNew && pcNew) { choice = { phone, pc: pcText }; $("clipBoth").hidden = false; return; }
+      if (phone === null) { toast("Allow clipboard access in the browser so Tether can read the phone's clipboard", "err"); return; }
+      toast("Nothing new to sync");
+    };
+    $("keepPhone").onclick = () => { if (choice) toPc(choice.phone); };
+    $("keepPc").onclick = () => { if (choice) toPhone(choice.pc); };
+    $("clipToPhone").onclick = () => { const cl = clips.get(current); if (!cl || !cl.text) { toast("The PC clipboard is empty", "err"); return; } toPhone(cl.text); };
+    $("clipToPc").onclick = async () => {
+      const phone = await readPhone();
+      if (phone === null) { toast("Allow clipboard access in the browser to read the phone's clipboard", "err"); return; }
+      if (!phone) { toast("The phone clipboard is empty", "err"); return; }
+      toPc(phone);
+    };
+
+    // ---------- processes ----------
+    const armed = new Set();
+    function renderProcs() {
+      const box = $("procs");
+      const p = cur(), s = p && p.online && p.stats;
+      if (!s || !s.procs) { box.replaceChildren(el("div", "empty", p && !p.online ? "This PC is offline" : "No data yet")); return; }
+      const q = $("q").value.trim().toLowerCase();
+      let list = s.procs.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.pid) === q);
+      list.sort(sortBy === "name" ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b[sortBy] - a[sortBy]);
+      list = list.slice(0, 150);
+      if (!list.length) { box.replaceChildren(el("div", "empty", "No matching process")); return; }
+      const frag = document.createDocumentFragment();
+      for (const x of list) {
+        const r = el("div", "prow");
+        const n = el("div", "n", x.name); n.append(el("small", null, x.pid));
+        const c = el("div", "c", x.cpu.toFixed(1) + "%"); c.style.setProperty("--w", Math.min(100, x.cpu) + "%");
+        const end = el("button", "btn sm danger", "End"); end.type = "button";
+        end.onclick = () => {
+          if (!end.classList.contains("armed")) {
+            end.classList.add("armed"); end.textContent = "Sure?";
+            armed.add(x.pid);
+            setTimeout(() => { armed.delete(x.pid); end.classList.remove("armed"); end.textContent = "End"; }, 3000);
+            return;
+          }
+          armed.delete(x.pid);
+          cmd("kill", { pid: x.pid, name: x.name });
+        };
+        if (armed.has(x.pid)) { end.classList.add("armed"); end.textContent = "Sure?"; }
+        r.append(n, c, el("div", "m", x.mem < 1024 ? Math.round(x.mem) + " MB" : (x.mem / 1024).toFixed(1) + " GB"), end);
+        frag.append(r);
+      }
+      box.replaceChildren(frag);
+    }
+    $("q").oninput = renderProcs;
+
+    // ---------- notifications ----------
+    function notifEl(n) {
+      const d = el("div", "notif");
+      const app = n.app || "App";
+      const body = el("div");
+      const meta = el("div", "nm");
+      const left = el("span"); left.append(el("span", "app", app), document.createTextNode(pcs.size > 1 && n.pc ? "  · " + n.pc : ""));
+      meta.append(left, el("span", null, new Date(n.ts).toLocaleTimeString([], timeOpts())));
+      body.append(meta);
+      if (n.title) body.append(el("div", "t", n.title));
+      if (n.body) body.append(el("div", "b", n.body));
+      d.append(el("div", "av", app.trim().charAt(0).toUpperCase() || "•"), body);
+      return d;
+    }
+    function renderNotifs() {
+      const rev = [...notifs].reverse();
+      $("homeNotifs").replaceChildren(...(rev.length ? rev.slice(0, 4).map(notifEl) : [el("div", "empty", "Nothing yet")]));
+      $("allNotifs").replaceChildren(...(rev.length ? rev.map(notifEl) : [el("div", "empty", "No alerts")]));
+    }
+    function updateBadge() { const b = $("badge"); b.textContent = unread > 99 ? "99+" : unread; b.hidden = !unread; }
+    $("clearN").onclick = () => send({ type: "clear-notifs" });
+
+    // ---------- once a second ----------
+    let secN = 0;
+    function everySecond() {
+      tickMedia(); tickPower();
+      if (++secN % 15 === 0) renderClip();
+    }
+
+    // ---------- pages: swipe or tap a tab ----------
+    // The pages sit side by side in #pager and snap; the tab bar follows the swipe, and tapping a tab
+    // slides to its page. Order: Home, Alerts, Processes, Settings & PCs.
+    const PAGES = ["home", "notifs", "procs", "settings"];
+    const pager = $("pager");
+    let navLock = 0;
+    function setPage(p) {
+      if (page === p) return;
+      page = p;
+      document.body.dataset.page = p;
+      document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.p === p));
+      if (p === "notifs") { unread = 0; updateBadge(); }
+      if (p === "procs") renderProcs(); else $("q").blur();
+      if (p === "home") requestAnimationFrame(drawCharts);
+      requestAnimationFrame(paintAllSegs);
+    }
+    function goTo(p, smooth = true) {
+      const i = PAGES.indexOf(p);
+      if (i < 0) return;
+      navLock = Date.now() + 700;   // ignore the pages passed on the way
+      pager.scrollTo({ left: i * pager.clientWidth, behavior: smooth && !reduced ? "smooth" : "auto" });
+      setPage(p);
+    }
+    document.querySelectorAll("nav button").forEach((b) => b.onclick = () => goTo(b.dataset.p));
+    pager.addEventListener("scroll", () => {
+      if (Date.now() < navLock) return;
+      const p = PAGES[Math.round(pager.scrollLeft / pager.clientWidth)];
+      if (p) setPage(p);
+    }, { passive: true });
+
+    // the clock + stats sit in the sidebar on tablets (wide and tall) and at the top of Home on phones
+    const wide = matchMedia("(orientation: landscape) and (min-width: 600px) and (min-height: 501px)");
+    function placeClock() {
+      const box = document.querySelector(".clockbox");
+      const target = wide.matches ? $("sideClock") : $("clockSlot");
+      if (box.parentElement !== target) { target.append(box); requestAnimationFrame(drawCharts); }
+    }
+    wide.addEventListener ? wide.addEventListener("change", placeClock) : wide.addListener(placeClock);
+    placeClock();
+    const sideways = matchMedia("(orientation: landscape) and (max-height: 500px)");
+    // Home snaps one full-screen section at a time on sideways phones, with Now playing ABOVE the clock:
+    // the page opens on the clock, swipe down for the player, swipe up for Launch and the rest.
+    // The section showing is remembered as an element (not a position number), so the player
+    // appearing or disappearing above the clock, or a rotation, never moves you off it.
+    const homePage = $("p-home");
+    // in screen order (sideways reorders them with CSS, so sort by position, not by the page source)
+    const homeSections = () => [...homePage.querySelectorAll(".clockslot, .sect")]
+      .filter((s) => !s.hidden && s.getClientRects().length && !(s.parentElement && s.parentElement.closest(".sect") && s.parentElement.closest(".sect").getClientRects().length))
+      .sort((x, y) => x.offsetTop - y.offsetTop);
+
+    // ---------- Now playing | Latest alerts divider (sideways phones) ----------
+    // Drag to give the player 30-70 % of the width; saved on this device. Double-tap: back to 50 / 50.
+    const duo = $("duo"), splitter = $("splitter");
+    const setSplit = (pct, keep) => {
+      cfg.split = Math.round(Math.min(70, Math.max(30, pct)));
+      duo.style.setProperty("--split", cfg.split + "%");
+      if (keep) save();
+    };
+    setSplit(cfg.split || 50);
+    let dragging = false;
+    splitter.addEventListener("pointerdown", (e) => { dragging = true; splitter.setPointerCapture(e.pointerId); splitter.classList.add("drag"); e.preventDefault(); });
+    splitter.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const r = duo.getBoundingClientRect();
+      setSplit((e.clientX - r.left) / r.width * 100);
+    });
+    const endDrag = () => { if (!dragging) return; dragging = false; splitter.classList.remove("drag"); save(); };
+    splitter.addEventListener("pointerup", endDrag);
+    splitter.addEventListener("pointercancel", endDrag);
+    splitter.addEventListener("dblclick", () => setSplit(50, true));
+    let lastTap = 0;
+    splitter.addEventListener("touchend", () => { const t = Date.now(); if (t - lastTap < 320) setSplit(50, true); lastTap = t; });
+    splitter.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") { setSplit(cfg.split - 5, true); e.preventDefault(); }
+      if (e.key === "ArrowRight") { setSplit(cfg.split + 5, true); e.preventDefault(); }
+    });
+    let homeSec = null, trackPause = 0;   // null = the clock (the default screen)
+    homePage.addEventListener("scroll", () => {
+      if (Date.now() < trackPause) return;   // the browser re-snapping during a rotation
+      const top = homePage.scrollTop + 40;
+      let showing = null;
+      for (const s of homeSections()) if (s.offsetTop <= top) showing = s;
+      homeSec = showing;
+    }, { passive: true });
+
+    // Sideways phones: iOS reports the same safe margin on both sides, but the Dynamic Island / notch
+    // is only on the side the top of the phone points to. Keep the full margin there and a small one
+    // on the other side. If the browser doesn't say which way the phone is turned, keep both.
+    function fitSides() {
+      const r = document.documentElement.style;
+      r.removeProperty("--padL"); r.removeProperty("--padR");
+      const o = typeof window.orientation === "number" ? window.orientation : null;
+      if (!sideways.matches || (o !== 90 && o !== -90)) return;
+      r.setProperty(o === 90 ? "--padR" : "--padL", "24px");   // 90: top of the phone (island) on the left
+    }
+    // Runs whenever the page area really changes size (rotation, address bar), after the browser has
+    // laid out the new size, so the values are never the old orientation's.
+    function restoreHome() {
+      const clock = $("clockSlot");
+      const s = homeSec && !homeSec.hidden ? homeSec : clock;
+      trackPause = Math.max(trackPause, Date.now() + 250);
+      homePage.scrollTop = s === clock || sideways.matches ? s.offsetTop : s.offsetTop - 8;
+    }
+    function relayout() {
+      trackPause = Date.now() + 500;
+      fitSides();
+      pager.scrollLeft = PAGES.indexOf(page) * pager.clientWidth;
+      restoreHome();
+      setTimeout(restoreHome, 150);   // again after the browser's own re-snap
+      paintAllSegs(); drawCharts();
+    }
+    // Rotation / resize: both the window event and a size observer schedule it (whichever comes first;
+    // some browsers postpone one of them mid-rotation). Same size twice = nothing to do.
+    let lastSize = "";
+    function onResize() {
+      const size = pager.clientWidth + "x" + pager.clientHeight;
+      if (size === lastSize) return;
+      lastSize = size;
+      setTimeout(relayout, 60);
+    }
+    new ResizeObserver(onResize).observe(pager);
+    addEventListener("resize", onResize);
+    addEventListener("orientationchange", () => setTimeout(relayout, 300));
+
+    // ---------- segmented controls with a sliding pill ----------
+    function paintSeg(seg, value) {
+      let pill = seg.querySelector(".pill");
+      if (!pill) { pill = el("span", "pill"); seg.prepend(pill); }
+      let on = null;
+      seg.querySelectorAll("button").forEach((b) => { const yes = b.dataset.v === value; b.setAttribute("aria-pressed", String(yes)); if (yes) on = b; });
+      if (on && on.offsetWidth) {
+        const first = !pill.style.width;
+        if (first) pill.style.transition = "none";
+        pill.style.width = on.offsetWidth + "px"; pill.style.transform = `translateX(${on.offsetLeft}px)`;
+        if (first) { void pill.offsetWidth; pill.style.transition = ""; }
+      }
+    }
+    const segValue = (seg) => {
+      if (!seg.dataset.key) return sortBy;
+      const v = cfg[seg.dataset.key];
+      return typeof v === "boolean" ? (v ? "1" : "0") : String(v);
+    };
+    function paintAllSegs() { document.querySelectorAll(".seg").forEach((s) => paintSeg(s, segValue(s))); }
+    document.querySelectorAll(".seg").forEach((seg) => {
+      seg.addEventListener("click", (e) => {
+        const b = e.target.closest("button"); if (!b) return;
+        const key = seg.dataset.key;
+        if (key) {
+          cfg[key] = typeof defaults[key] === "boolean" ? b.dataset.v === "1" : b.dataset.v; save();
+          if (key === "wake") wake(cfg.wake);
+          if (key === "h24") { firstTick = true; tick(); renderNotifs(); renderStats(); }
+          if (key === "theme") applyTheme();
+        } else { sortBy = b.dataset.v; renderProcs(); }
+        paintSeg(seg, segValue(seg));
+      });
+    });
+    addEventListener("resize", paintAllSegs);
+    if (document.fonts) document.fonts.ready.then(() => { paintAllSegs(); drawCharts(); });
+    $("testA").onclick = () => { unlock(); alertUser(); toast("Test alert"); };
+
+    // ---------- start ----------
+    applyTheme();
+    (function loop() { tick(); setTimeout(loop, 1000 - (Date.now() % 1000) + 8); })();
+    paintAllSegs();
+    renderNotifs(); renderBlocked(); renderPcs(); renderAll();
+    if (cfg.wake) wake(true);   // works without a tap on Chrome/Android; otherwise the first tap does it
+    connect();
+  }) ();
