@@ -75,7 +75,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace TetherV2 {
+namespace __NS__ {
     public static class ShellIcon {
         [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
         [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int nStdHandle);
@@ -429,109 +429,116 @@ namespace TetherV2 {
             return (int)(GetTickCount64() / 1000UL);
         }
     }
-}
 
-public class WpnRow { public long Id; public string Payload; public string App; }
+    public class WpnRow { public long Id; public string Payload; public string App; }
 
-public static class WpnDb {
-    const string L = "winsqlite3.dll";
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_open_v2(byte[] f, out IntPtr db, int flags, IntPtr vfs);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_close_v2(IntPtr db);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_bind_int64(IntPtr stmt, int i, long v);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_step(IntPtr stmt);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern long sqlite3_column_int64(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_column_blob(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_column_bytes(IntPtr stmt, int i);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_finalize(IntPtr stmt);
-    [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_errmsg(IntPtr db);
+    public static class WpnDb {
+        const string L = "winsqlite3.dll";
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_open_v2(byte[] f, out IntPtr db, int flags, IntPtr vfs);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_close_v2(IntPtr db);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_busy_timeout(IntPtr db, int ms);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int n, out IntPtr stmt, IntPtr tail);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_bind_int64(IntPtr stmt, int i, long v);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_step(IntPtr stmt);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern long sqlite3_column_int64(IntPtr stmt, int i);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_column_blob(IntPtr stmt, int i);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_column_bytes(IntPtr stmt, int i);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern int sqlite3_finalize(IntPtr stmt);
+        [DllImport(L, CallingConvention = CallingConvention.StdCall)] static extern IntPtr sqlite3_errmsg(IntPtr db);
 
-    static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
+        static byte[] Z(string s) { return Encoding.UTF8.GetBytes(s + "\0"); }
 
-    static string Col(IntPtr st, int i) {
-        IntPtr p = sqlite3_column_blob(st, i);
-        int n = sqlite3_column_bytes(st, i);
-        if (p == IntPtr.Zero || n <= 0) return "";
-        byte[] b = new byte[n];
-        Marshal.Copy(p, b, 0, n);
-        return Encoding.UTF8.GetString(b);
-    }
+        static string Col(IntPtr st, int i) {
+            IntPtr p = sqlite3_column_blob(st, i);
+            int n = sqlite3_column_bytes(st, i);
+            if (p == IntPtr.Zero || n <= 0) return "";
+            byte[] b = new byte[n];
+            Marshal.Copy(p, b, 0, n);
+            return Encoding.UTF8.GetString(b);
+        }
 
-    static IntPtr Open(string path) {
-        IntPtr db;
-        int rc = sqlite3_open_v2(Z(path), out db, 1, IntPtr.Zero);
-        if (rc != 0) { if (db != IntPtr.Zero) sqlite3_close_v2(db); throw new Exception("sqlite open failed: " + rc); }
-        sqlite3_busy_timeout(db, 2000);
-        return db;
-    }
+        static IntPtr Open(string path) {
+            IntPtr db;
+            int rc = sqlite3_open_v2(Z(path), out db, 1, IntPtr.Zero);
+            if (rc != 0) { if (db != IntPtr.Zero) sqlite3_close_v2(db); throw new Exception("sqlite open failed: " + rc); }
+            sqlite3_busy_timeout(db, 2000);
+            return db;
+        }
 
-    static IntPtr Prep(IntPtr db, string sql) {
-        IntPtr st;
-        int rc = sqlite3_prepare_v2(db, Z(sql), -1, out st, IntPtr.Zero);
-        if (rc != 0) throw new Exception("sqlite prepare failed: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
-        return st;
-    }
+        static IntPtr Prep(IntPtr db, string sql) {
+            IntPtr st;
+            int rc = sqlite3_prepare_v2(db, Z(sql), -1, out st, IntPtr.Zero);
+            if (rc != 0) throw new Exception("sqlite prepare failed: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
+            return st;
+        }
 
-    public static long MaxId(string path) {
-        IntPtr db = Open(path);
-        try {
-            IntPtr st = Prep(db, "SELECT IFNULL(MAX(Id), 0) FROM Notification");
-            try { return sqlite3_step(st) == 100 ? sqlite3_column_int64(st, 0) : 0; }
-            finally { sqlite3_finalize(st); }
-        } finally { sqlite3_close_v2(db); }
-    }
-
-    public static List<WpnRow> Since(string path, long lastId) {
-        var rows = new List<WpnRow>();
-        IntPtr db = Open(path);
-        try {
-            IntPtr st = Prep(db,
-                "SELECT n.Id, n.Payload, IFNULL(h.PrimaryId, '') FROM Notification n " +
-                "LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId " +
-                "WHERE n.Type = 'toast' AND n.Id > ?1 ORDER BY n.Id");
+        public static long MaxId(string path) {
+            IntPtr db = Open(path);
             try {
-                sqlite3_bind_int64(st, 1, lastId);
-                while (sqlite3_step(st) == 100) {
-                    rows.Add(new WpnRow { Id = sqlite3_column_int64(st, 0), Payload = Col(st, 1), App = Col(st, 2) });
-                }
-            } finally { sqlite3_finalize(st); }
-        } finally { sqlite3_close_v2(db); }
-        return rows;
+                IntPtr st = Prep(db, "SELECT IFNULL(MAX(Id), 0) FROM Notification");
+                try { return sqlite3_step(st) == 100 ? sqlite3_column_int64(st, 0) : 0; }
+                finally { sqlite3_finalize(st); }
+            } finally { sqlite3_close_v2(db); }
+        }
+
+        public static List<WpnRow> Since(string path, long lastId) {
+            var rows = new List<WpnRow>();
+            IntPtr db = Open(path);
+            try {
+                IntPtr st = Prep(db,
+                    "SELECT n.Id, n.Payload, IFNULL(h.PrimaryId, '') FROM Notification n " +
+                    "LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId " +
+                    "WHERE n.Type = 'toast' AND n.Id > ?1 ORDER BY n.Id");
+                try {
+                    sqlite3_bind_int64(st, 1, lastId);
+                    while (sqlite3_step(st) == 100) {
+                        rows.Add(new WpnRow { Id = sqlite3_column_int64(st, 0), Payload = Col(st, 1), App = Col(st, 2) });
+                    }
+                } finally { sqlite3_finalize(st); }
+            } finally { sqlite3_close_v2(db); }
+            return rows;
+        }
     }
 }
 "@
 try {
-    if (-not ("TetherV2.SysInfo" -as [type])) {
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try {
-            $coreHash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($CoreCs))) -replace '-', '').Substring(0, 12).ToLower()
-        } finally { $sha.Dispose() }
-        $CoreDll = Join-Path $Dir "tether-core-$coreHash.dll"
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $coreHash = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($CoreCs))) -replace '-', '').Substring(0, 12).ToLower()
+    } finally { $sha.Dispose() }
+    $CoreNs  = "Tether_$coreHash"
+    $CoreDll = Join-Path $Dir "tether-core-$coreHash.dll"
+    if (-not ("$CoreNs.SysInfo" -as [type])) {
         if (Test-Path $CoreDll) {
             try { [void][Reflection.Assembly]::LoadFrom($CoreDll) } catch { Remove-Item $CoreDll -Force -ErrorAction SilentlyContinue }
         }
-        if (-not ("TetherV2.SysInfo" -as [type])) {
+        if (-not ("$CoreNs.SysInfo" -as [type])) {
             Get-ChildItem -Path $Dir -Filter "tether-core-*.dll" -ErrorAction SilentlyContinue | ForEach-Object {
                 try { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue } catch {}
             }
+            $coreSrc = $CoreCs.Replace("__NS__", $CoreNs)
             Add-Type -AssemblyName System.Drawing
             try {
-                Add-Type -Language CSharp -TypeDefinition $CoreCs -ReferencedAssemblies System.Drawing -OutputAssembly $CoreDll
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing -OutputAssembly $CoreDll
                 [void][Reflection.Assembly]::LoadFrom($CoreDll)
             } catch {
-                Add-Type -Language CSharp -TypeDefinition $CoreCs -ReferencedAssemblies System.Drawing
+                Add-Type -Language CSharp -TypeDefinition $coreSrc -ReferencedAssemblies System.Drawing
             }
         }
     }
-    $CoreReady = ("TetherV2.SysInfo" -as [type]) -ne $null
+    $script:T_Shell  = "$CoreNs.ShellIcon"   -as [type]
+    $script:T_Native = "$CoreNs.Native"      -as [type]
+    $script:T_Sys    = "$CoreNs.SysInfo"     -as [type]
+    $script:T_Pipe   = "$CoreNs.DiscordPipe" -as [type]
+    $script:T_Wpn    = "$CoreNs.WpnDb"       -as [type]
+    $CoreReady = $script:T_Sys -ne $null -and $script:T_Shell -ne $null
     if ($CoreReady) {
-        [TetherV2.SysInfo]::InitCpu()
+        $script:T_Sys::InitCpu()
         if (-not (Test-Path $IcoFile)) {
             Add-Type -AssemblyName System.Drawing
-            [TetherV2.ShellIcon]::SaveIco($IcoFile, 48)
+            $script:T_Shell::SaveIco($IcoFile, 48)
         }
-        $script:ShellVt = [TetherV2.ShellIcon]::EnableVt() -or [bool]$env:WT_SESSION
+        $script:ShellVt = $script:T_Shell::EnableVt() -or [bool]$env:WT_SESSION
         $script:ShellReady = $true
     }
 } catch {}
@@ -543,13 +550,13 @@ function Set-ShellIdentity([bool]$force = $false) {
             if ($script:ShellVt) { [Console]::Write("$([char]27)]0;$ShellTitle$([char]7)") }
         }
     } catch {}
-    if ($script:ShellReady) { [TetherV2.ShellIcon]::ApplyIcon([bool]$env:WT_SESSION) }
+    if ($script:ShellReady) { $script:T_Shell::ApplyIcon([bool]$env:WT_SESSION) }
 }
 function Show-Banner {
     Write-Host ""
     if ($script:ShellReady -and $script:ShellVt) {
         try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
-        $rows = if ($env:WT_SESSION) { [TetherV2.ShellIcon]::BrailleLogo() } else { [TetherV2.ShellIcon]::BoxLogo() }
+        $rows = if ($env:WT_SESSION) { $script:T_Shell::BrailleLogo() } else { $script:T_Shell::BoxLogo() }
         $meta = @(
             "",
             "  \x1b[1;38;2;232;235;244mtether\x1b[0;38;2;139;147;167m by bunnxr\x1b[0m",
@@ -713,7 +720,7 @@ $NotifReady = $false
 if ($Notifications -and $CoreReady) {
     try {
         if (Test-Path $WpnPath) {
-            $script:LastNotifId = [WpnDb]::MaxId($WpnPath)
+            $script:LastNotifId = $script:T_Wpn::MaxId($WpnPath)
             $NotifReady = $true
             Log "Notification reader ready (last id $script:LastNotifId)"
         } else {
@@ -734,7 +741,7 @@ function Get-AppName([string]$primary) {
 
 function Read-Notifications {
     if (-not $NotifReady) { return @() }
-    try { $rows = [WpnDb]::Since($WpnPath, $script:LastNotifId) }
+    try { $rows = $script:T_Wpn::Since($WpnPath, $script:LastNotifId) }
     catch { Log "Notification DB read failed: $($_.Exception.Message)"; return @() }
     $out = @()
     foreach ($r in $rows) {
@@ -900,17 +907,17 @@ function Get-Stats {
     }
     $script:CpuPrev = $next
 
-    $cpu = if ($CoreReady) { [TetherV2.SysInfo]::CpuPercent() } else { 0 }
+    $cpu = if ($CoreReady) { $script:T_Sys::CpuPercent() } else { 0 }
 
     $totalGB = 1.0; $usedGB = 0.0
     if ($CoreReady) {
-        $rb = [TetherV2.SysInfo]::RamBytes()
+        $rb = $script:T_Sys::RamBytes()
         if ($rb[0] -gt 0) {
             $totalGB = [double]$rb[0] / 1GB
             $usedGB  = ([double]$rb[0] - [double]$rb[1]) / 1GB
         }
     }
-    $uptime = if ($CoreReady) { [TetherV2.SysInfo]::UptimeSec() } else { 0 }
+    $uptime = if ($CoreReady) { $script:T_Sys::UptimeSec() } else { 0 }
 
     # network speed: bytes since the last sample
     $net = $null
@@ -975,8 +982,8 @@ function Get-MediaState {
     }
     $vol = $null; $mute = $null; $mic = $null
     if ($NativeReady) {
-        try { $vol = [TetherV2.Native]::GetVolume(); $mute = [TetherV2.Native]::GetMute(0) } catch {}
-        try { $mic = [TetherV2.Native]::GetMute(1) } catch {}
+        try { $vol = $script:T_Native::GetVolume(); $mute = $script:T_Native::GetMute(0) } catch {}
+        try { $mic = $script:T_Native::GetMute(1) } catch {}
     }
     [pscustomobject]@{ type = "media"; np = $np; vol = $vol; mute = $mute; mic = $mic }
 }
@@ -1006,7 +1013,7 @@ function Invoke-Media([string]$action, $value) {
     # fall back to the keyboard media keys (works in any PowerShell and with most players)
     if ($NativeReady) {
         $vk = switch ($action) { "toggle" { 0xB3 } "next" { 0xB0 } "prev" { 0xB1 } default { 0 } }
-        if ($vk) { [TetherV2.Native]::MediaKey([byte]$vk); return @($true, "") }
+        if ($vk) { $script:T_Native::MediaKey([byte]$vk); return @($true, "") }
     }
     return @($false, "Media controls aren't available on this PC")
 }
@@ -1015,9 +1022,9 @@ function Invoke-Audio([string]$what, $value) {
     if (-not $NativeReady) { return @($false, "Volume control isn't available on this PC") }
     try {
         switch ($what) {
-            "volume"  { [TetherV2.Native]::SetVolume([int]$value); if ([int]$value -gt 0 -and [TetherV2.Native]::GetMute(0)) { [TetherV2.Native]::SetMute(0, $false) } }
-            "mute"    { [TetherV2.Native]::SetMute(0, [bool]$value) }
-            "micmute" { [TetherV2.Native]::SetMute(1, [bool]$value) }
+            "volume"  { $script:T_Native::SetVolume([int]$value); if ([int]$value -gt 0 -and $script:T_Native::GetMute(0)) { $script:T_Native::SetMute(0, $false) } }
+            "mute"    { $script:T_Native::SetMute(0, [bool]$value) }
+            "micmute" { $script:T_Native::SetMute(1, [bool]$value) }
         }
         return @($true, "")
     } catch { return @($false, "Audio: $($_.Exception.Message)") }
@@ -1034,13 +1041,13 @@ function Get-ClipText {
 }
 $script:ClipText = ""; $script:ClipAt = 0; $script:ClipSeq = 0; $script:ClipDirty = $false
 if ($ClipboardSync -and $NativeReady) {
-    $script:ClipSeq = [TetherV2.Native]::GetClipboardSequenceNumber()
+    $script:ClipSeq = $script:T_Native::GetClipboardSequenceNumber()
     $script:ClipText = Get-ClipText
     $script:ClipAt = NowMs
 }
 function Update-Clip {
     if (-not ($ClipboardSync -and $NativeReady)) { return }
-    $seq = [TetherV2.Native]::GetClipboardSequenceNumber()
+    $seq = $script:T_Native::GetClipboardSequenceNumber()
     if ($seq -eq $script:ClipSeq) { return }
     $script:ClipSeq = $seq
     $t = Get-ClipText
@@ -1085,7 +1092,7 @@ function Invoke-Power([string]$action) {
 $DcTokenFile = Join-Path $Dir "discord.json"
 $script:DcClientId = ""
 $script:DcPipe = $null
-if ($DcPipeReady) { $script:DcPipe = New-Object TetherV2.DiscordPipe }
+if ($DcPipeReady) { $script:DcPipe = [Activator]::CreateInstance($script:T_Pipe) }
 $script:DcStage = "off"
 $script:DcStatus = ""
 $script:DcChannel = $null
@@ -1419,11 +1426,11 @@ function Show-Launched($before, $proc) {
         $h = [IntPtr]::Zero
         try { if ($proc -and -not $proc.HasExited) { $proc.Refresh(); $h = $proc.MainWindowHandle } } catch {}
         if ($h -eq [IntPtr]::Zero) {
-            $h = [TetherV2.Native]::TopWindows() | Where-Object { $before -notcontains $_ } | Select-Object -First 1
+            $h = $script:T_Native::TopWindows() | Where-Object { $before -notcontains $_ } | Select-Object -First 1
         }
         if ($h -and $h -ne [IntPtr]::Zero) {
             Start-Sleep -Milliseconds 120   # let the window finish appearing
-            [void][TetherV2.Native]::Focus($h)
+            [void]$script:T_Native::Focus($h)
             return
         }
     }
@@ -1434,7 +1441,7 @@ function Invoke-Launch([string]$id) {
     if (-not $a) { return @($false, "Unknown action '$id'") }
     try {
         $before = @(); $proc = $null
-        if ($NativeReady) { $before = [TetherV2.Native]::TopWindows(); [TetherV2.Native]::UnlockForeground() }
+        if ($NativeReady) { $before = $script:T_Native::TopWindows(); $script:T_Native::UnlockForeground() }
         if ($a.open) { $proc = Start-Process -FilePath $a.open -PassThru }
         elseif ($a.run) {
             if ($a.args) { $proc = Start-Process -FilePath $a.run -ArgumentList $a.args -PassThru } else { $proc = Start-Process -FilePath $a.run -PassThru }
