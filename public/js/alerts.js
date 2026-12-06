@@ -12,7 +12,7 @@ export function highlightNotif(id) {
     state.freshNotifId = null;
     notifFreshTimer = 0;
     renderNotifs();
-  }, 4000);
+  }, 6000);
 }
 
 export function clearPeek() {
@@ -60,7 +60,7 @@ export function peekView(kind) {
     state.homeSec = dest.sec && !dest.sec.hidden ? dest.sec : null;
     const top = s === $("clockSlot") && wide.matches ? 0 : (sideways.matches || s === $("clockSlot") ? s.offsetTop : Math.max(0, s.offsetTop - 8));
     $("p-home").scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
-  }, 4000);
+  }, 6000);
 }
 
 export function alertUser() {
@@ -134,7 +134,7 @@ export function initAlerts() {
     updateBadge();
     clearTimeout(alertsFreshTimer);
     $("alertsWrap").classList.add("fresh");
-    alertsFreshTimer = setTimeout(() => $("alertsWrap").classList.remove("fresh"), 4000);
+    alertsFreshTimer = setTimeout(() => $("alertsWrap").classList.remove("fresh"), 6000);
     alertUser();
     toast("Test alert");
   };
