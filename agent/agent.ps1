@@ -1147,6 +1147,63 @@ try {
     }
 } catch {}
 
+$PcName = ($PcName -replace '[^A-Za-z0-9._-]', '-')
+if ($PcName.Length -gt 40) { $PcName = $PcName.Substring(0, 40) }
+
+$script:PinActive = $false
+$script:PinTop    = 8
+$script:PinWinH   = 0
+$script:PinWinW   = 0
+
+function Draw-HeaderLines {
+    $e = [char]27
+    $rows = if ($env:WT_SESSION) { $script:T_Shell::BrailleLogo() } else { $script:T_Shell::BoxLogo() }
+    $meta = @(
+        "",
+        "  ${e}[1;38;2;232;235;244mtether${e}[0;38;2;139;147;167m by bunnxr${e}[0m",
+        "  ${e}[38;2;129;145;221m$PcName${e}[0;38;2;77;84;112m  $env:USERNAME${e}[0m",
+        "",
+        ""
+    )
+    [Console]::Write("${e}[1;1H${e}[2K")
+    for ($i = 0; $i -lt $rows.Count; $i++) {
+        $r = $i + 2
+        [Console]::Write("${e}[${r};1H${e}[2K  " + $rows[$i] + $meta[$i])
+    }
+    $ruleW = [math]::Max(20, [math]::Min(58, [Console]::WindowWidth - 4))
+    $rule = New-Object string ([char]0x2500), $ruleW
+    [Console]::Write("${e}[7;1H${e}[2K  ${e}[38;2;42;47;69m$rule${e}[0m")
+}
+
+function Reset-BannerPin {
+    if (-not $script:PinActive) { return }
+    $script:PinActive = $false
+    try {
+        $e = [char]27
+        $h = [Console]::WindowHeight
+        [Console]::Write("${e}[r${e}[${h};1H`n")
+    } catch {}
+}
+
+function Sync-BannerPin {
+    if (-not $script:PinActive) { return }
+    try {
+        if ([Console]::IsOutputRedirected) { return }
+        $winH = [Console]::WindowHeight
+        $winW = [Console]::WindowWidth
+        if ($winH -lt 14) { Reset-BannerPin; return }
+        if ($winH -ne $script:PinWinH -or $winW -ne $script:PinWinW) {
+            $e = [char]27
+            $curRow = [math]::Max($script:PinTop, [math]::Min($winH, [Console]::CursorTop + 1))
+            [Console]::Write("${e}[r")
+            Draw-HeaderLines
+            [Console]::Write("${e}[$($script:PinTop);${winH}r${e}[${curRow};1H")
+            $script:PinWinH = $winH
+            $script:PinWinW = $winW
+        }
+    } catch {}
+}
+
 function Set-ShellIdentity([bool]$force = $false) {
     try {
         if ($force -or $Host.UI.RawUI.WindowTitle -cne $ShellTitle) {
@@ -1155,11 +1212,27 @@ function Set-ShellIdentity([bool]$force = $false) {
         }
     } catch {}
     if ($script:ShellReady) { $script:T_Shell::ApplyIcon([bool]$env:WT_SESSION) }
+    Sync-BannerPin
 }
+
 function Show-Banner {
-    Write-Host ""
     if ($script:ShellReady -and $script:ShellVt) {
         try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+        try {
+            if (-not [Console]::IsOutputRedirected -and [Console]::WindowHeight -ge 14) {
+                $e = [char]27
+                $winH = [Console]::WindowHeight
+                $winW = [Console]::WindowWidth
+                [Console]::Write("${e}[2J${e}[H")
+                Draw-HeaderLines
+                [Console]::Write("${e}[$($script:PinTop);${winH}r${e}[$($script:PinTop);1H")
+                $script:PinWinH = $winH
+                $script:PinWinW = $winW
+                $script:PinActive = $true
+                return
+            }
+        } catch {}
+        Write-Host ""
         $rows = if ($env:WT_SESSION) { $script:T_Shell::BrailleLogo() } else { $script:T_Shell::BoxLogo() }
         $meta = @(
             "",
@@ -1174,16 +1247,15 @@ function Show-Banner {
         }
         Write-Host ""
     } else {
+        Write-Host ""
         Write-Host "  $ShellTitle" -ForegroundColor Cyan
         Write-Host ""
     }
 }
 Set-ShellIdentity $true
 
-$PcName = ($PcName -replace '[^A-Za-z0-9._-]', '-')
-if ($PcName.Length -gt 40) { $PcName = $PcName.Substring(0, 40) }
-
 function Log([string]$msg) {
+    Sync-BannerPin
     $line = "{0} {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg
     Write-Host $line
     try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 } catch {}
@@ -2644,6 +2716,7 @@ try {
         $backoff = [math]::Min($backoff * 2, 30)
     }
 } finally {
+    Reset-BannerPin
     if ($script:HookReady) { $script:T_Hook::Stop() }
     if (Test-Path $HookCfgFile) { try { Remove-Item $HookCfgFile -Force } catch {} }
 }
