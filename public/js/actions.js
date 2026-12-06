@@ -402,11 +402,10 @@ export function initActions() {
     f.hidden = !f.hidden;
     if (!f.hidden) $("lpSiteName").focus();
   };
-  $("lpSiteForm").onsubmit = (e) => {
-    e.preventDefault();
-    if (lpDraft.length >= MAX_LAUNCH) { toast(`Max ${MAX_LAUNCH} buttons (5 × 2 grid)`, "err"); return; }
+  const addDraftSite = () => {
+    if (lpDraft.length >= MAX_LAUNCH) { toast(`Max ${MAX_LAUNCH} buttons (5 × 2 grid)`, "err"); return false; }
     const url = normalizeSiteUrl($("lpSiteUrl").value);
-    if (!url) { toast("Enter a valid website URL (e.g. youtube.com)", "err"); return; }
+    if (!url) { toast("Enter a valid website URL (e.g. youtube.com)", "err"); return false; }
     let name = $("lpSiteName").value.trim();
     if (!name) { try { name = new URL(url).hostname.replace(/^www\./, ""); } catch { name = "Website"; } }
     if (name.length > 30) name = name.slice(0, 30);
@@ -415,9 +414,16 @@ export function initActions() {
     $("lpSiteName").value = "";
     $("lpSiteUrl").value = "";
     $("lpSiteForm").hidden = true;
-    renderLaunchEditor();
+    return true;
+  };
+  $("lpSiteForm").onsubmit = (e) => {
+    e.preventDefault();
+    if (addDraftSite()) renderLaunchEditor();
   };
   $("lpSave").onclick = () => {
+    if (!$("lpSiteForm").hidden && ($("lpSiteName").value.trim() || $("lpSiteUrl").value.trim())) {
+      if (!addDraftSite()) return;
+    }
     const p = cur();
     if (!p || !p.online) { closeLaunchPop(); return; }
     const payload = lpDraft.slice(0, MAX_LAUNCH).map((x) => {

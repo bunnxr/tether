@@ -65,7 +65,7 @@ $PresetCatalog = @{
     downloads  = @{ id = "downloads";  label = "Downloads";   open = "$env:USERPROFILE\Downloads" }
     settings   = @{ id = "settings";   label = "Settings";    open = "ms-settings:" }
 }
-$Actions = @($DefaultActions)
+$script:Actions = @($DefaultActions)
 # ========================================================
 
 $ErrorActionPreference = "Stop"
@@ -1606,12 +1606,12 @@ if (Test-Path $ConfigFile) {
                 }
                 $obj
             })
-            $Actions = @(ConvertTo-ActionList $Config.actions)
+            $script:Actions = @(ConvertTo-ActionList $Config.actions)
         }
     } catch {}
 }
 $EmailRe = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
-function Save-Config { $Config | ConvertTo-Json | Set-Content -Path $ConfigFile -Encoding UTF8 }
+function Save-Config { $Config | ConvertTo-Json -Depth 6 | Set-Content -Path $ConfigFile -Encoding UTF8 }
 function OnOff([bool]$b) { if ($b) { "on" } else { "off" } }
 
 function Read-Email {
@@ -1887,7 +1887,7 @@ function Get-Hello {
             ip      = Get-LocalIp
             power   = $AllowPower
             caps    = [pscustomobject]@{ media = $MediaReady; audio = $NativeReady; clip = ($ClipboardSync -and $NativeReady); discord = ($DiscordEnabled -and $DcPipeReady -and [bool]$script:DcClientId); teams = ($script:T_Teams -ne $null) }
-            actions = @($Actions | ForEach-Object {
+            actions = @($script:Actions | ForEach-Object {
                 $o = [pscustomobject]@{ id = $_.id; label = $_.label }
                 if ($_.kind -eq "site" -and $_.url) {
                     $o | Add-Member -NotePropertyName kind -NotePropertyValue "site"
@@ -2792,7 +2792,7 @@ function Invoke-ActionsSet([string]$jsonText, $ws) {
     try {
         if (-not $jsonText) { return @($false, "Missing actions payload") }
         $raw = $jsonText | ConvertFrom-Json
-        if ($raw -eq "reset") {
+        if ($raw -is [string] -and $raw -eq "reset") {
             $Config.actions = $null
             $script:Actions = @($DefaultActions)
         } else {
@@ -2816,7 +2816,7 @@ function Invoke-ActionsSet([string]$jsonText, $ws) {
 }
 
 function Invoke-Launch([string]$id, [string]$urlArg = "", [string]$labelArg = "") {
-    $a = $Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
+    $a = $script:Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
     if (-not $a -and $PresetCatalog.ContainsKey($id)) { $a = $PresetCatalog[$id] }
     if (-not $a -and $urlArg -and $urlArg -match '^https?://') {
         $a = @{ id = $id; label = $(if ($labelArg) { $labelArg } else { "Website" }); kind = "site"; url = $urlArg }
