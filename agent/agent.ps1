@@ -79,6 +79,16 @@ $HookCfgFile = Join-Path $Dir "hook.json"
 $HookScript  = Join-Path $Dir "tether-hook.ps1"
 $ShellTitle = "tether by bunnxr"
 
+trap {
+    $msg = $_.Exception.Message
+    $pos = if ($_.InvocationInfo) { ($_.InvocationInfo.PositionMessage -replace '\r?\n', ' ') } else { "" }
+    $line = "{0} FATAL: {1} {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg, $pos
+    try { Add-Content -Path $LogFile -Value $line -Encoding UTF8 } catch {}
+    Write-Host $line -ForegroundColor Red
+    try { if (-not [Console]::IsInputRedirected) { Write-Host "Press Enter to exit..." -ForegroundColor Yellow; $null = Read-Host } } catch {}
+    break
+}
+
 # ---------------- native core (single compiled & cached DLL) ----------------
 $script:ShellReady = $false
 $script:ShellVt    = $false
@@ -1685,7 +1695,7 @@ if ($Config.email -notmatch $EmailRe) {
     if (Wait-SettingsKey 5) { Show-Settings }
 }
 Set-ShellIdentity $true
-Save-Config
+try { Save-Config } catch { Log "Config save warning: $($_.Exception.Message)" }
 $Email = $Config.email.ToLower()
 $AllowPower = -not $Config.powerOff
 $ClipboardSync = -not $Config.clipOff
@@ -2123,9 +2133,11 @@ function Get-ClipText {
 }
 $script:ClipText = ""; $script:ClipAt = 0; $script:ClipSeq = 0; $script:ClipDirty = $false
 if ($ClipboardSync -and $NativeReady) {
-    $script:ClipSeq = $script:T_Native::GetClipboardSequenceNumber()
-    $script:ClipText = Get-ClipText
-    $script:ClipAt = NowMs
+    try {
+        $script:ClipSeq = $script:T_Native::GetClipboardSequenceNumber()
+        $script:ClipText = Get-ClipText
+        $script:ClipAt = NowMs
+    } catch {}
 }
 function Update-Clip {
     if (-not ($ClipboardSync -and $NativeReady)) { return }
@@ -2174,7 +2186,7 @@ function Invoke-Power([string]$action) {
 $DcTokenFile = Join-Path $Dir "discord.json"
 $script:DcClientId = ""
 $script:DcPipe = $null
-if ($DcPipeReady) { $script:DcPipe = [Activator]::CreateInstance($script:T_Pipe) }
+if ($DcPipeReady) { try { $script:DcPipe = [Activator]::CreateInstance($script:T_Pipe) } catch {} }
 $script:DcStage = "off"
 $script:DcStatus = ""
 $script:DcChannel = $null
@@ -3384,16 +3396,21 @@ try {
             if ($msg -match "'401'") { Log "$Email isn't registered in the Worker. Add it as a *_TOKEN secret, or run with -Reset to use another email." }
             if ($msg -match "'403'") { Log "This PC was removed in the panel. Allow it again under Settings > Removed PCs." }
         } finally {
-            if ($script:HookReady) { $script:T_Hook::ResolveAll("ask", "Reconnecting to Tether"); $script:ActiveApprovals.Clear() }
+            if ($script:HookReady) { try { $script:T_Hook::ResolveAll("ask", "Reconnecting to Tether") } catch {}; $script:ActiveApprovals.Clear() }
             try { $ws.Dispose() } catch {}
         }
         Start-Sleep -Seconds $backoff
         $backoff = [math]::Min($backoff * 2, 30)
     }
+} catch {
+    $errMsg = $_.Exception.Message
+    $pos = if ($_.InvocationInfo) { ($_.InvocationInfo.PositionMessage -replace '\r?\n', ' ') } else { "" }
+    try { Log "Fatal loop error: $errMsg $pos" } catch { Write-Host "Fatal loop error: $errMsg $pos" -ForegroundColor Red }
+    try { if (-not [Console]::IsInputRedirected) { Write-Host "Press Enter to exit..." -ForegroundColor Yellow; $null = Read-Host } } catch {}
 } finally {
     Reset-BannerPin
     if ($CoreReady) { try { $script:T_Shell::StopTray() } catch {} }
-    if ($script:HookReady) { $script:T_Hook::Stop() }
+    if ($script:HookReady) { try { $script:T_Hook::Stop() } catch {} }
     if (Test-Path $HookCfgFile) { try { Remove-Item $HookCfgFile -Force } catch {} }
 }
 }
