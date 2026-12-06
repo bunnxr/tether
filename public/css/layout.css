@@ -210,26 +210,8 @@
   color: var(--dim)
 }
 
-.minute {
-  position: relative;
-  height: 1px;
-  margin-top: 20px;
-  background: var(--hair);
-  overflow: hidden;
-  border-radius: 1px
-}
-
-.minute i {
-  position: absolute;
-  inset: 0;
-  transform-origin: left;
-  transform: scaleX(0);
-  background: linear-gradient(90deg, transparent, var(--acc-text));
-  transition: transform 1s linear
-}
-
 .date {
-  margin-top: 12px;
+  margin-top: 18px;
   font: 400 15px/1.3 var(--sans);
   color: var(--mute);
   letter-spacing: .005em

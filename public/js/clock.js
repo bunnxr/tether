@@ -30,19 +30,6 @@ export function tick() {
   setSlot("m1", ms[0], anim); setSlot("m2", ms[1], anim);
   setSlot("s1", ss[0], anim); setSlot("s2", ss[1], anim);
   $("ampm").textContent = cfg.h24 ? "" : (h < 12 ? "AM" : "PM");
-  const bar = $("minBar");
-  if (reduced) {
-    bar.style.transition = "none";
-    bar.style.transform = `scaleX(${s / 60})`;
-  } else {
-    if (s === 0 || state.firstTick) {
-      bar.style.transition = "none";
-      bar.style.transform = `scaleX(${s / 60})`;
-      void bar.offsetWidth;
-      bar.style.transition = "";
-    }
-    requestAnimationFrame(() => { bar.style.transform = `scaleX(${(s + 1) / 60})`; });
-  }
   const wd = d.toLocaleDateString(undefined, { weekday: "long" });
   const rest = d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const date = $("date");

@@ -736,8 +736,8 @@ body {
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-rows: minmax(0, 1fr) auto auto auto minmax(0, 1fr);
-    grid-template-areas: ". strips" "clock strips" "minute strips" "date strips" ". strips";
+    grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    grid-template-areas: ". strips" "clock strips" "date strips" ". strips";
     column-gap: clamp(18px, 4vw, 40px);
     align-content: center;
     padding: 0;
@@ -765,15 +765,9 @@ body {
     transition: transform .38s var(--ease), font-size .35s var(--ease)
   }
 
-  .clockslot .minute {
-    grid-area: minute;
-    margin-top: 16px;
-    transform: translateY(var(--dc-shift, 0px));
-    transition: transform .38s var(--ease)
-  }
-
   .clockslot .date {
     grid-area: date;
+    margin-top: 16px;
     transform: translateY(var(--dc-shift, 0px));
     transition: transform .38s var(--ease)
   }
@@ -985,12 +979,8 @@ body {
     font-size: clamp(68px, min(14.5vw, 40vh), 175px)
   }
 
-  .clockslot .minute {
-    margin-top: clamp(10px, 3.5vh, 22px)
-  }
-
   .clockslot .date {
-    margin-top: clamp(8px, 2.5vh, 16px);
+    margin-top: clamp(12px, 3.5vh, 22px);
     font-size: clamp(14px, 2.3vw, 22px)
   }
 

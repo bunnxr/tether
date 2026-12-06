@@ -1427,15 +1427,6 @@ input::placeholder {
   }
 }
 
-.clockbox.has-notif .minute {
-  background: color-mix(in srgb, var(--orange) 26%, transparent)
-}
-
-.clockbox.has-notif .minute i {
-  background: linear-gradient(90deg, transparent, var(--orange));
-  box-shadow: 0 0 12px color-mix(in srgb, var(--orange) 55%, transparent)
-}
-
 .clockbox.has-notif .date b {
   color: var(--orange)
 }
