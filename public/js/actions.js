@@ -14,7 +14,8 @@ export function renderActions() {
   for (const a of acts) {
     const b = el("button", "act"); b.type = "button";
     const st = el("span", "st", "Open");
-    b.append(el("span", "l", a.label || a.id), st);
+    const lbl = a.id === "chrome" ? "Browser" : (a.label || a.id);
+    b.append(el("span", "l", lbl), st);
     b.addEventListener("pointerdown", (e) => {
       const r = b.getBoundingClientRect();
       b.style.setProperty("--x", (e.clientX - r.left) + "px");

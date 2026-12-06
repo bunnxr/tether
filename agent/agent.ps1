@@ -43,7 +43,7 @@ $ShutdownDelay = 30     # seconds before a restart / shut down, so it can still 
 # run + args = exact program and arguments
 $Actions = @(
     @{ id = "explorer";  label = "Explorer";   open = "explorer.exe" }
-    @{ id = "chrome";    label = "Chrome";     open = "chrome.exe" }
+    @{ id = "browser";   label = "Browser";    browser = $true }
     @{ id = "calc";      label = "Calculator"; open = "calc.exe" }
     @{ id = "notepad";   label = "Notepad";    open = "notepad.exe" }
     @{ id = "downloads"; label = "Downloads";  open = "$env:USERPROFILE\Downloads" }
@@ -1587,6 +1587,44 @@ foreach ($p in @("nvidia-smi.exe", "$env:SystemRoot\System32\nvidia-smi.exe", "$
 }
 if ($NvSmi) { Log "GPU stats from $NvSmi" }
 
+function Get-DefaultBrowser {
+    $prog = ""
+    foreach ($scheme in @("https", "http")) {
+        foreach ($sub in @("UserChoiceLatest\ProgId", "UserChoice")) {
+            try {
+                $v = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\$scheme\$sub" -ErrorAction SilentlyContinue).ProgId
+                if ($v) { $prog = [string]$v; break }
+            } catch {}
+        }
+        if ($prog) { break }
+    }
+    $exe = ""
+    if ($prog) {
+        foreach ($root in @("HKCU:\SOFTWARE\Classes\$prog\shell\open\command", "HKLM:\SOFTWARE\Classes\$prog\shell\open\command")) {
+            try {
+                $cmd = (Get-ItemProperty $root -ErrorAction SilentlyContinue).'(default)'
+                if ($cmd) {
+                    $m = [regex]::Match([string]$cmd, '^"([^"]+)"|^(\S+)')
+                    $cand = if ($m.Groups[1].Value) { $m.Groups[1].Value } else { $m.Groups[2].Value }
+                    if ($cand) { $exe = [Environment]::ExpandEnvironmentVariables($cand); break }
+                }
+            } catch {}
+        }
+    }
+    $lbl = "Browser"
+    $hint = ($exe + " " + $prog).ToLower()
+    if     ($hint -match 'chrome')  { $lbl = "Chrome" }
+    elseif ($hint -match 'msedge|edge') { $lbl = "Edge" }
+    elseif ($hint -match 'firefox') { $lbl = "Firefox" }
+    elseif ($hint -match 'brave')   { $lbl = "Brave" }
+    elseif ($hint -match 'opera')   { $lbl = "Opera" }
+    elseif ($hint -match 'vivaldi') { $lbl = "Vivaldi" }
+    elseif ($hint -match '\barc\b') { $lbl = "Arc" }
+    elseif ($hint -match '\bzen\b') { $lbl = "Zen" }
+    elseif ($exe) { try { $lbl = (Get-Item $exe -ErrorAction SilentlyContinue).BaseName } catch {} }
+    [pscustomobject]@{ exe = $exe; label = $lbl }
+}
+
 function Get-Hello {
     [pscustomobject]@{
         type = "hello"
@@ -2351,18 +2389,25 @@ function Show-Launched($before, $proc) {
 function Invoke-Launch([string]$id) {
     $a = $Actions | Where-Object { $_.id -eq $id } | Select-Object -First 1
     if (-not $a) { return @($false, "Unknown action '$id'") }
+    $lbl = [string]$a.label
     try {
         $before = @(); $proc = $null
         if ($NativeReady) { $before = $script:T_Native::TopWindows(); $script:T_Native::UnlockForeground() }
-        if ($a.open) { $proc = Start-Process -FilePath $a.open -PassThru }
+        if ($a.browser) {
+            $b = Get-DefaultBrowser
+            $lbl = $b.label
+            if ($b.exe -and (Test-Path $b.exe)) { $proc = Start-Process -FilePath $b.exe -PassThru }
+            else { $proc = Start-Process -FilePath "https://" -PassThru }
+        }
+        elseif ($a.open) { $proc = Start-Process -FilePath $a.open -PassThru }
         elseif ($a.run) {
             if ($a.args) { $proc = Start-Process -FilePath $a.run -ArgumentList $a.args -PassThru } else { $proc = Start-Process -FilePath $a.run -PassThru }
         }
         else { return @($false, "Action '$id' has no open or run") }
         if ($NativeReady) { Show-Launched $before $proc }
-        return @($true, "Launched $($a.label)")
+        return @($true, "Launched $lbl")
     } catch {
-        return @($false, "$($a.label): $($_.Exception.Message)")
+        return @($false, "${lbl}: $($_.Exception.Message)")
     }
 }
 
